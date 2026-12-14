@@ -638,11 +638,8 @@ public final class VillagersDelightPlugin extends JavaPlugin {
         if (this.aiInjector == null) {
             return;
         }
-        Set<String> ids = new HashSet<>();
-        for (Key item : cfg.compostItems()) {
-            ids.add(item.toString());
-        }
-        this.aiInjector.configureCeCompost(ids);
+        this.aiInjector.configureCeCompost(cfg.compostItemIds(), cfg.compostItemChances(),
+                (float) cfg.behaviorSettings().compostDefaultChance());
     }
 
     private final class BackpackCloseListener implements Listener {

@@ -35,6 +35,9 @@ public final class VillagersDelightConfig {
     // harvest mode (break / pick / tall), the fluid it may plant on (null = dry soil only),
     // and the block placed when planting (null = crop).
     public record CropEntry(Key seed, List<Key> soils, String harvestMode, @Nullable Key water, @Nullable Key plantBlock) {
+        public CropEntry {
+            soils = soils == null ? List.of() : List.copyOf(soils);
+        }
     }
 
     public record BehaviorSettings(boolean foodEnabled, double foodCheckChance, boolean protectCustomSeeds,
@@ -62,6 +65,7 @@ public final class VillagersDelightConfig {
     private final List<Key> pickupFoods;
     private final boolean pickupUseDatapackTag;
     private final List<Key> compostItems;
+    private final Map<String, Double> compostItemChances;
     private final boolean customCropsEnabled;
     private final BehaviorSettings behaviorSettings;
     private final Map<String, Integer> foodPoints;
@@ -77,21 +81,23 @@ public final class VillagersDelightConfig {
             List<Key> pickupFoods,
             boolean pickupUseDatapackTag,
             List<Key> compostItems,
+            Map<String, Double> compostItemChances,
             boolean debug,
             boolean customCropsEnabled,
             BehaviorSettings behaviorSettings,
             Map<String, Integer> foodPoints,
             int minimumKeptSeeds
     ) {
-        this.cropEntries = cropEntries;
-        this.disabledCrops = disabledCrops;
-        this.extraSoils = extraSoils;
-        this.harvestDrops = harvestDrops;
+        this.cropEntries = Map.copyOf(cropEntries);
+        this.disabledCrops = Set.copyOf(disabledCrops);
+        this.extraSoils = Set.copyOf(extraSoils);
+        this.harvestDrops = copyDrops(harvestDrops);
         this.pickupEnabled = pickupEnabled;
-        this.pickupCrops = pickupCrops;
-        this.pickupFoods = pickupFoods;
+        this.pickupCrops = List.copyOf(pickupCrops);
+        this.pickupFoods = List.copyOf(pickupFoods);
         this.pickupUseDatapackTag = pickupUseDatapackTag;
-        this.compostItems = compostItems;
+        this.compostItems = List.copyOf(compostItems);
+        this.compostItemChances = Map.copyOf(compostItemChances);
         this.debug = debug;
         this.customCropsEnabled = customCropsEnabled;
         this.behaviorSettings = behaviorSettings;
@@ -157,6 +163,25 @@ public final class VillagersDelightConfig {
             compostItems.add(parseKey(id, "compost-items"));
         }
 
+        Map<String, Double> compostItemChances = new HashMap<>();
+        String compostChancesPath = "villager-ai.compost.item-chances";
+        ConfigurationSection compostChances = yaml.getConfigurationSection(compostChancesPath);
+        if (yaml.contains(compostChancesPath) && compostChances == null) {
+            throw new IllegalArgumentException(compostChancesPath + " must be an item-id to probability mapping");
+        }
+        if (compostChances != null) {
+            for (var entry : compostChances.getValues(false).entrySet()) {
+                String id = parseKey(entry.getKey(), compostChancesPath).toString();
+                Object raw = entry.getValue();
+                if (!(raw instanceof Number value) || !Double.isFinite(value.doubleValue())
+                        || value.doubleValue() < 0 || value.doubleValue() > 1) {
+                    throw new IllegalArgumentException(compostChancesPath + "." + id
+                            + " must be a number between 0 and 1");
+                }
+                compostItemChances.put(id, value.doubleValue());
+            }
+        }
+
         BehaviorSettings behavior = new BehaviorSettings(
                 bool(yaml, "villager-ai.food.enabled", DEFAULT_BEHAVIOR.foodEnabled()),
                 probability(yaml, "villager-ai.food.check-chance", DEFAULT_BEHAVIOR.foodCheckChance()),
@@ -203,6 +228,7 @@ public final class VillagersDelightConfig {
                 pickupFoods,
                 yaml.getBoolean("pickup.use-datapack-tag", true),
                 compostItems,
+                compostItemChances,
                 // The switch moved under villager-ai (the shipped layout); an upgraded config still has the
                 // old top-level debug key, which stays the fallback.
                 yaml.getBoolean("villager-ai.debug", yaml.getBoolean("debug", false)),
@@ -352,7 +378,19 @@ public final class VillagersDelightConfig {
     }
 
     public Map<Key, List<ItemStack>> harvestDrops() {
-        return this.harvestDrops;
+        return copyDrops(this.harvestDrops);
+    }
+
+    private static Map<Key, List<ItemStack>> copyDrops(Map<Key, List<ItemStack>> source) {
+        Map<Key, List<ItemStack>> copy = new HashMap<>();
+        for (Map.Entry<Key, List<ItemStack>> entry : source.entrySet()) {
+            List<ItemStack> drops = new ArrayList<>();
+            for (ItemStack item : entry.getValue()) {
+                drops.add(item == null ? null : item.clone());
+            }
+            copy.put(entry.getKey(), List.copyOf(drops));
+        }
+        return Map.copyOf(copy);
     }
 
 
@@ -383,6 +421,19 @@ public final class VillagersDelightConfig {
     // Items villagers may compost into bone meal; each entry is a CE custom or vanilla item id.
     public List<Key> compostItems() {
         return this.compostItems;
+    }
+
+    public Map<String, Double> compostItemChances() {
+        return this.compostItemChances;
+    }
+
+    public Set<String> compostItemIds() {
+        Set<String> ids = new HashSet<>();
+        for (Key item : this.compostItems) {
+            ids.add(item.toString());
+        }
+        ids.addAll(this.compostItemChances.keySet());
+        return Set.copyOf(ids);
     }
 
     public boolean customCropsEnabled() {

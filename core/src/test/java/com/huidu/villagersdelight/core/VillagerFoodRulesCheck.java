@@ -40,12 +40,23 @@ public final class VillagerFoodRulesCheck {
                     points:
                       test:rice: 2
                       test:panicle: 0
+                  compost:
+                    item-chances:
+                      test:coffee: 0.5
+                      test:zero: 0.0
                 """);
         var loaded = VillagersDelightConfig.load(yaml).foodRules(Set.of("test:rice"));
         assert loaded.value("test:rice") == 2;
         assert loaded.value("test:onion") == 1;
         assert loaded.value("test:panicle") == 0;
         assert loaded.reserve("test:rice", true) == 32;
+        var compostChances = VillagersDelightConfig.load(yaml).compostItemChances();
+        assert compostChances.get("test:coffee") == 0.5;
+        assert compostChances.get("test:zero") == 0.0;
+        var resolvedCompostIds = VillagersDelightConfig.load(yaml).compostItemIds();
+        assert resolvedCompostIds.contains("test:coffee");
+        assert resolvedCompostIds.contains("test:zero");
+        assert !resolvedCompostIds.contains("test:unlisted");
         yaml.set("villager-ai.food.protect-custom-seeds", false);
         assert VillagersDelightConfig.load(yaml).foodRules(Set.of("test:rice")).reserve("test:rice", true) == 0;
         for (Object invalid : new Object[]{-1, 13, 1.5, "2", true}) {
@@ -58,6 +69,15 @@ public final class VillagerFoodRulesCheck {
             }
         }
         assert VillagersDelightConfig.load(new YamlConfiguration()).behaviorSettings().compostMinimumKeptPerItem() == 10;
+        for (Object invalid : new Object[]{-0.01, 1.01, "0.5", true}) {
+            yaml.set("villager-ai.compost.item-chances.test:coffee", invalid);
+            try {
+                VillagersDelightConfig.load(yaml);
+                throw new AssertionError("Accepted invalid compost chance: " + invalid);
+            } catch (IllegalArgumentException expected) {
+                assert expected.getMessage().contains("villager-ai.compost.item-chances");
+            }
+        }
         var defaults = new YamlConfiguration();
         defaults.load("src/main/resources/config.yml");
         defaults.set("harvest-drops", null);

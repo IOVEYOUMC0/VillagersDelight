@@ -267,9 +267,9 @@ public final class NmsVillagerAi implements VillagerAiInjector, Listener {
     }
 
     @Override
-    public void configureCeCompost(Set<String> ceItemIds) {
-        VillagerAiSettings.COMPOST_IDS = ceItemIds == null ? Set.of() : Set.copyOf(ceItemIds);
-        VillagersDelightPlugin.debug("compost: villager CE compost items set to " + VillagerAiSettings.COMPOST_IDS);
+    public void configureCeCompost(Set<String> itemIds, Map<String, Double> itemChances, float defaultChance) {
+        VillagerAiSettings.COMPOST = new VillagerAiSettings.CompostRules(itemIds, itemChances, defaultChance);
+        VillagersDelightPlugin.debug("compost: villager CE compost items set to " + itemIds);
     }
 
     @Override

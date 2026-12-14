@@ -3,6 +3,7 @@ package com.huidu.villagersdelight.common;
 import com.huidu.villagersdelight.core.VillagerFoodRules;
 import com.huidu.villagersdelight.core.VillagersDelightConfig;
 
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -13,10 +14,15 @@ import java.util.Set;
 public final class VillagerAiSettings {
 
     public static volatile VillagerFoodRules FOOD_RULES = VillagerFoodRules.EMPTY;
-    /** CE item ids villagers may compost (VillagerWorkAtComposter); the vanilla table is untouched. */
-    public static volatile Set<String> COMPOST_IDS = Set.of();
-    /** Compost success probability for CE items without a vanilla table entry. */
-    public static volatile float COMPOST_CHANCE = 0.3F;
+    private static final CompostRules DEFAULT_COMPOST = new CompostRules(Set.of(), Map.of(), 0.3F);
+    public static volatile CompostRules COMPOST = DEFAULT_COMPOST;
+
+    public record CompostRules(Set<String> itemIds, Map<String, Double> itemChances, float defaultChance) {
+        public CompostRules {
+            itemIds = Set.copyOf(itemIds);
+            itemChances = Map.copyOf(itemChances);
+        }
+    }
     public static volatile boolean FOOD_ENABLED = true;
     public static volatile double FOOD_CHECK_CHANCE = 0.05;
     public static volatile int COMPOST_MAX_ITEMS = 20;
@@ -36,7 +42,6 @@ public final class VillagerAiSettings {
         FOOD_CHECK_CHANCE = settings.foodCheckChance();
         COMPOST_MAX_ITEMS = settings.compostMaxItemsPerWork();
         COMPOST_MINIMUM_KEPT = settings.compostMinimumKeptPerItem();
-        COMPOST_CHANCE = (float) settings.compostDefaultChance();
         BONEMEAL_RETRY_DELAY = settings.bonemealRetryDelayTicks();
         BONEMEAL_WORK_DURATION = settings.bonemealWorkDurationTicks();
         FARM_RETARGET_DELAY = settings.farmRetargetDelayTicks();
@@ -51,8 +56,7 @@ public final class VillagerAiSettings {
      */
     public static void reset() {
         FOOD_RULES = VillagerFoodRules.EMPTY;
-        COMPOST_IDS = Set.of();
-        COMPOST_CHANCE = 0.3F;
+        COMPOST = DEFAULT_COMPOST;
         FOOD_ENABLED = true;
         FOOD_CHECK_CHANCE = 0.05;
         COMPOST_MAX_ITEMS = 20;

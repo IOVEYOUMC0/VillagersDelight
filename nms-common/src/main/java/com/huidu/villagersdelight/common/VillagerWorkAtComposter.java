@@ -53,13 +53,14 @@ public final class VillagerWorkAtComposter extends WorkAtComposter {
         if (blockState.getValue(ComposterBlock.LEVEL) == 8) {
             blockState = ComposterBlock.extractProduce(body, blockState, level, pos);
         }
+        var rules = VillagerAiSettings.COMPOST;
         int totalItemsToUse = VillagerAiSettings.COMPOST_MAX_ITEMS;
         SimpleContainer inventory = body.getInventory();
         Map<String, Integer> itemsSeen = new HashMap<>();
         BlockState tempState = blockState;
         for (int i = inventory.getContainerSize() - 1; i >= 0 && totalItemsToUse > 0; i--) {
             ItemStack stack = inventory.getItem(i);
-            if (stack.isEmpty() || !isCompostable(stack)) {
+            if (stack.isEmpty() || !isCompostable(stack, rules)) {
                 continue;
             }
             int totalItemCount = itemsSeen.merge(compostId(stack), stack.getCount(), Integer::sum);
@@ -69,7 +70,10 @@ public final class VillagerWorkAtComposter extends WorkAtComposter {
             }
             totalItemsToUse -= itemsToUse;
             for (int j = 0; j < itemsToUse; j++) {
-                tempState = insertItem(level, body, tempState, stack, pos);
+                tempState = insertItem(level, body, tempState, stack, pos, rules);
+                if (tempState == null) {
+                    return;
+                }
                 if (tempState.getValue(ComposterBlock.LEVEL) == 7) {
                     spawnComposterFillEffects(level, blockState, pos, tempState);
                     return;
@@ -85,12 +89,13 @@ public final class VillagerWorkAtComposter extends WorkAtComposter {
      * reproduced here with the isCompostable gate (vanilla entry or configured CE id). Probability:
      * the CE setting, the vanilla rules, or the configured fallback.
      */
-    private static BlockState insertItem(ServerLevel level, Villager body, BlockState state, ItemStack stack, BlockPos pos) {
+    private static BlockState insertItem(ServerLevel level, Villager body, BlockState state, ItemStack stack,
+                                         BlockPos pos, VillagerAiSettings.CompostRules rules) {
         int fillLevel = state.getValue(ComposterBlock.LEVEL);
-        if (fillLevel >= ComposterBlock.MAX_LEVEL || !isCompostable(stack)) {
+        if (fillLevel >= ComposterBlock.MAX_LEVEL || !isCompostable(stack, rules)) {
             return state;
         }
-        int levels = levelsToRaise(level, body, pos, state, stack, fillLevel);
+        int levels = levelsToRaise(level, body, pos, state, stack, fillLevel, rules);
         EntityCompostItemEvent event = NmsCompat.compostEvent(body, level, pos, stack, levels);
         if (!event.callEvent()) {
             return state;
@@ -106,7 +111,9 @@ public final class VillagerWorkAtComposter extends WorkAtComposter {
         if (!CraftEventFactory.callEntityChangeBlockEvent(body, pos, newState)) {
             return state;
         }
-        level.setBlock(pos, newState, 3);
+        if (!level.getBlockState(pos).equals(state) || !level.setBlock(pos, newState, 3)) {
+            return null;
+        }
         level.gameEvent(GameEvent.BLOCK_CHANGE, pos, GameEvent.Context.of(body, newState));
         if (newLevel == ComposterBlock.MAX_LEVEL) {
             level.scheduleTick(pos, state.getBlock(), 20);
@@ -119,32 +126,38 @@ public final class VillagerWorkAtComposter extends WorkAtComposter {
      * Levels one attempt would raise the composter by. The CE-configured probability wins for a CE
      * item, then the vanilla rules, then the configured fallback; 26.3 answers with the vanilla levels
      * directly (its provider performs the roll), while older releases report a chance this method
-     * rolls itself.
+     * rolls itself. Per-item VD values take precedence over CraftEngine settings.
      */
     private static int levelsToRaise(ServerLevel level, Villager body, BlockPos pos, BlockState state,
-                                     ItemStack stack, int fillLevel) {
+                                     ItemStack stack, int fillLevel, VillagerAiSettings.CompostRules rules) {
         org.bukkit.inventory.ItemStack bukkit = VillagerItems.bukkitStack(stack);
+        Key customItemId = CeItemAccess.customItemId(bukkit);
+        String itemId = customItemId == null ? bukkit.getType().getKey().toString() : customItemId.toString();
+        Double configuredChance = rules.itemChances().get(itemId);
+        if (configuredChance != null) {
+            return NmsCompat.rolledLevels(level.getRandom(), fillLevel, configuredChance.floatValue());
+        }
         Float ceChance = CeItemAccess.compostProbability(bukkit);
         if (ceChance != null) {
             return NmsCompat.rolledLevels(level.getRandom(), fillLevel, ceChance);
         }
         // The vanilla rules are only consulted for non-CE items: a CE item backed by a compostable
         // base material (wheat seeds and the like) must not inherit that material's vanilla chance.
-        if (CeItemAccess.customItemId(bukkit) == null) {
+        if (customItemId == null) {
             Integer vanilla = NmsCompat.vanillaCompostLevels(level, body, pos, state, stack, fillLevel);
             if (vanilla != null) {
                 return vanilla;
             }
         }
-        return NmsCompat.rolledLevels(level.getRandom(), fillLevel, VillagerAiSettings.COMPOST_CHANCE);
+        return NmsCompat.rolledLevels(level.getRandom(), fillLevel, rules.defaultChance());
     }
 
     // A stack is compostable when the vanilla table accepts its item or its CE custom id is in the
     // configured set. The vanilla base material alone (e.g. nether bricks) is never enough.
-    private static boolean isCompostable(ItemStack stack) {
+    private static boolean isCompostable(ItemStack stack, VillagerAiSettings.CompostRules rules) {
         org.bukkit.inventory.ItemStack bukkit = VillagerItems.bukkitStack(stack);
         Key custom = CeItemAccess.customItemId(bukkit);
-        Set<String> ids = VillagerAiSettings.COMPOST_IDS;
+        Set<String> ids = rules.itemIds();
         if (custom != null) {
             return ids.contains(custom.toString());
         }

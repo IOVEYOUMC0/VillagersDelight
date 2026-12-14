@@ -55,6 +55,18 @@ crops:
   farmersdelight:onions:
     seed: farmersdelight:onion
 
+  # Rustic Delight 作物：仅在对应的 CE 方块已加载时生效。
+  rusticdelight:cotton:
+    seed: rusticdelight:cotton_seeds
+  rusticdelight:bell_peppers:
+    seed: rusticdelight:bell_pepper_seeds
+  rusticdelight:pale_bell_peppers:
+    seed: rusticdelight:pale_bell_pepper_seeds
+  rusticdelight:dark_bell_peppers:
+    seed: rusticdelight:dark_bell_pepper_seeds
+  rusticdelight:coffee:
+    seed: rusticdelight:coffee_beans
+
 # 永不识别的作物 id（黑名单，叠加在 crops 清单之上）。
 disabled-crops:
   # 无条目。
@@ -108,6 +120,18 @@ pickup:
     - farmersdelight:onion
     - farmersdelight:rice
     - farmersdelight:rice_panicle
+    # Rustic Delight 的棉花球、甜椒和咖啡豆也可作为村民食物。
+    - rusticdelight:cotton_boll
+    - rusticdelight:bell_pepper_green
+    - rusticdelight:bell_pepper_white
+    - rusticdelight:bell_pepper_black
+    - rusticdelight:bell_pepper_yellow
+    - rusticdelight:bell_pepper_red
+    - rusticdelight:bell_pepper_orange
+    - rusticdelight:bell_pepper_pink
+    - rusticdelight:bell_pepper_blue
+    - rusticdelight:bell_pepper_purple
+    - rusticdelight:coffee_beans
 
 # 村民可堆肥的额外物品。
 # 这些物品会加入村民的堆肥行为，村民收割后能把多余作物堆成骨粉用于催熟作物。
@@ -120,6 +144,15 @@ compost-items:
   - farmersdelight:tomato
   - farmersdelight:onion
   - farmersdelight:rice_panicle
+  - rusticdelight:cotton_seeds
+  - rusticdelight:bell_pepper_seeds
+  - rusticdelight:pale_bell_pepper_seeds
+  - rusticdelight:dark_bell_pepper_seeds
+  - rusticdelight:cotton_boll
+  - rusticdelight:coffee_beans
+  - rusticdelight:bell_pepper_green
+  - rusticdelight:bell_pepper_white
+  - rusticdelight:bell_pepper_black
 
 # 注入的农民行为的可选调参。下列数值即默认值。
 # debug: 输出村民行为的调试日志（旧的顶层 debug 键仍会被读取）。
@@ -141,10 +174,124 @@ villager-ai:
       farmersdelight:onion: 1
       farmersdelight:rice: 2
       farmersdelight:rice_panicle: 0
+      rusticdelight:cotton_boll: 1
+      rusticdelight:bell_pepper_green: 1
+      rusticdelight:bell_pepper_white: 1
+      rusticdelight:bell_pepper_black: 1
+      rusticdelight:bell_pepper_yellow: 1
+      rusticdelight:bell_pepper_red: 1
+      rusticdelight:bell_pepper_orange: 1
+      rusticdelight:bell_pepper_pink: 1
+      rusticdelight:bell_pepper_blue: 1
+      rusticdelight:bell_pepper_purple: 1
+      rusticdelight:coffee_beans: 1
   compost:
     max-items-per-work: 20
     minimum-kept-per-item: 10
     default-chance: 0.3
+    # 单物品概率覆盖 CE settings.compost_probability；列出的物品也会自动加入堆肥列表。
+    # 未单独配置时使用 CE 物品概率；原版物品沿用原版概率，缺少规则时回退到 default-chance。
+    item-chances:
+      rusticdelight:cotton_seeds: 0.3
+      rusticdelight:bell_pepper_seeds: 0.3
+      rusticdelight:pale_bell_pepper_seeds: 0.3
+      rusticdelight:dark_bell_pepper_seeds: 0.3
+      rusticdelight:cotton_boll: 0.5
+      rusticdelight:coffee_beans: 0.5
+      rusticdelight:bell_pepper_green: 0.65
+      rusticdelight:bell_pepper_slice_green: 0.5
+      rusticdelight:bell_pepper_green_block: 0.65
+      rusticdelight:bell_pepper_yellow: 0.65
+      rusticdelight:bell_pepper_slice_yellow: 0.5
+      rusticdelight:bell_pepper_yellow_block: 0.65
+      rusticdelight:bell_pepper_red: 0.65
+      rusticdelight:bell_pepper_slice_red: 0.5
+      rusticdelight:bell_pepper_red_block: 0.65
+      rusticdelight:bell_pepper_orange: 0.65
+      rusticdelight:bell_pepper_slice_orange: 0.5
+      rusticdelight:bell_pepper_orange_block: 0.65
+      rusticdelight:bell_pepper_white: 0.65
+      rusticdelight:bell_pepper_slice_white: 0.5
+      rusticdelight:bell_pepper_white_block: 0.65
+      rusticdelight:bell_pepper_pink: 0.65
+      rusticdelight:bell_pepper_slice_pink: 0.5
+      rusticdelight:bell_pepper_pink_block: 0.65
+      rusticdelight:bell_pepper_blue: 0.65
+      rusticdelight:bell_pepper_slice_blue: 0.5
+      rusticdelight:bell_pepper_blue_block: 0.65
+      rusticdelight:bell_pepper_purple: 0.65
+      rusticdelight:bell_pepper_slice_purple: 0.5
+      rusticdelight:bell_pepper_purple_block: 0.65
+      rusticdelight:bell_pepper_black: 0.65
+      rusticdelight:bell_pepper_slice_black: 0.5
+      rusticdelight:bell_pepper_black_block: 0.65
+      rusticdelight:roasted_coffee_beans: 0.65
+      rusticdelight:wild_cotton: 0.65
+      rusticdelight:wild_bell_peppers: 0.65
+      rusticdelight:wild_pale_bell_peppers: 0.65
+      rusticdelight:wild_dark_bell_peppers: 0.65
+      rusticdelight:wild_coffee: 0.65
+      rusticdelight:potato_slices: 0.5
+      rusticdelight:coffee_cookie: 0.85
+      rusticdelight:syrup_cookie: 0.85
+      rusticdelight:cherry_blossom_cookie: 0.85
+      rusticdelight:coffee_cheesecake_slice: 0.85
+      rusticdelight:cherry_blossom_cheesecake_slice: 0.85
+      rusticdelight:syrup_cheesecake_slice: 0.85
+      rusticdelight:coffee_cheesecake: 1.0
+      rusticdelight:cherry_blossom_cheesecake: 1.0
+      rusticdelight:syrup_cheesecake: 1.0
+      fruitsdelight:pear: 0.65
+      fruitsdelight:pear_sapling: 0.3
+      fruitsdelight:pear_leaves: 0.3
+      fruitsdelight:hawberry: 0.65
+      fruitsdelight:hawberry_sapling: 0.3
+      fruitsdelight:hawberry_leaves: 0.3
+      fruitsdelight:lychee: 0.65
+      fruitsdelight:lychee_sapling: 0.3
+      fruitsdelight:lychee_leaves: 0.3
+      fruitsdelight:mango: 0.65
+      fruitsdelight:mango_sapling: 0.3
+      fruitsdelight:mango_leaves: 0.3
+      fruitsdelight:persimmon: 0.65
+      fruitsdelight:persimmon_sapling: 0.3
+      fruitsdelight:persimmon_leaves: 0.3
+      fruitsdelight:peach: 0.65
+      fruitsdelight:peach_sapling: 0.3
+      fruitsdelight:peach_leaves: 0.3
+      fruitsdelight:orange: 0.65
+      fruitsdelight:orange_sapling: 0.3
+      fruitsdelight:orange_leaves: 0.3
+      fruitsdelight:mangosteen: 0.65
+      fruitsdelight:mangosteen_sapling: 0.3
+      fruitsdelight:mangosteen_leaves: 0.3
+      fruitsdelight:bayberry: 0.65
+      fruitsdelight:bayberry_sapling: 0.3
+      fruitsdelight:bayberry_leaves: 0.3
+      fruitsdelight:kiwi: 0.65
+      fruitsdelight:kiwi_sapling: 0.3
+      fruitsdelight:kiwi_leaves: 0.3
+      fruitsdelight:fig: 0.65
+      fruitsdelight:fig_sapling: 0.3
+      fruitsdelight:fig_leaves: 0.3
+      fruitsdelight:apple_sapling: 0.3
+      fruitsdelight:apple_leaves: 0.3
+      fruitsdelight:durian_flesh: 0.3
+      fruitsdelight:durian_sapling: 0.3
+      fruitsdelight:durian_leaves: 0.3
+      fruitsdelight:pineapple: 0.65
+      fruitsdelight:pineapple_slice: 0.5
+      fruitsdelight:pineapple_sapling: 0.3
+      fruitsdelight:wild_pineapple: 0.65
+      fruitsdelight:hamimelon: 0.65
+      fruitsdelight:hamimelon_slice: 0.5
+      fruitsdelight:hamimelon_seeds: 0.3
+      fruitsdelight:blueberry: 0.15
+      fruitsdelight:blueberry_bush: 0.65
+      fruitsdelight:lemon: 0.35
+      fruitsdelight:lemon_seeds: 0.15
+      fruitsdelight:lemon_tree: 0.65
+      fruitsdelight:cranberry: 0.15
   bonemeal:
     retry-delay-ticks: 40
     work-duration-ticks: 80

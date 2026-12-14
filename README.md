@@ -130,6 +130,11 @@ and beetroot seeds; a full bag of carrots or potatoes does not force composting.
 composter and native WORK conditions are still required. The [full-inventory verification](docs/verification-compost-2026-10-12.md)
 records 28 fixed-package server assertions, including repeated scheduled composting.
 
+`villager-ai.compost.item-chances` optionally sets an item-specific chance from 0 to 1. Entries
+also make those IDs compostable. They override CraftEngine's `settings.compost_probability` for
+villager composting. Unlisted CE items use their CE probability. Vanilla items use vanilla rules,
+with `default-chance` as fallback.
+
 Only exact native behavior classes are replaced; unrelated activities and third-party subclasses
 remain in place. Removal restores native behavior classes and Gate weights, with fresh internal
 state. Use a complete stop/restart for upgrades: Folia runtime hot-disable cannot guarantee removal

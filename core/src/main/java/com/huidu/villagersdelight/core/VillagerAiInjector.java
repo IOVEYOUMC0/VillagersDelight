@@ -6,6 +6,7 @@ import org.bukkit.entity.Villager;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 
+import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
@@ -25,7 +26,7 @@ public interface VillagerAiInjector {
 
     // Configures the CE item ids villagers may compost (VillagerWorkAtComposter) without modifying
     // the vanilla COMPOSTABLES table or exposing their base materials to global composting.
-    void configureCeCompost(Set<String> ceItemIds);
+    void configureCeCompost(Set<String> itemIds, Map<String, Double> itemChances, float defaultChance);
 
     void configureBehavior(VillagersDelightConfig.BehaviorSettings settings);
 
