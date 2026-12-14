@@ -74,7 +74,7 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
     private long seedSlotsSignature;
     private CropRegistry seedSlotsRegistry;
 
-    private void decodeSeedSlots(Villager villager) {
+    private void decodeSeedSlots(Villager villager, boolean customCropsAvailable) {
         SimpleContainer inventory = villager.getInventory();
         CropRegistry registry = CropRegistry.instance();
         long signature = seedSlotsSignature(inventory);
@@ -95,7 +95,7 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
             // deep-copy the component patch of every slot on every scan.
             org.bukkit.inventory.ItemStack bukkit = VillagerItems.bukkitStack(stack);
             FDCrop crop = configuredSeed(bukkit);
-            String customCropsId = CustomCropsCompat.isAvailable() ? CustomCropsCompat.cropId(bukkit) : null;
+            String customCropsId = customCropsAvailable ? CustomCropsCompat.cropId(bukkit) : null;
             boolean vanillaSeed = this.isVanillaSeed(stack, bukkit);
             if (crop != null || customCropsId != null || vanillaSeed) {
                 this.seedSlots.add(new SeedSlot(crop, customCropsId, vanillaSeed));
@@ -125,14 +125,15 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
         if (!level.getGameRules().get(GameRules.MOB_GRIEFING)) {
             return false;
         }
-        this.decodeSeedSlots(villager);
+        boolean customCropsAvailable = CustomCropsCompat.isAvailable();
+        this.decodeSeedSlots(villager, customCropsAvailable);
         BlockPos.MutableBlockPos mut = villager.blockPosition().mutable();
         this.validFarmlandAroundVillager.clear();
         for (int x = -1; x <= 1; x++) {
             for (int y = -1; y <= 1; y++) {
                 for (int z = -1; z <= 1; z++) {
                     mut.set(villager.getX() + x, villager.getY() + y, villager.getZ() + z);
-                    if (this.isValidTarget(mut, level, villager)) {
+                    if (this.isValidTarget(mut, level, villager, customCropsAvailable)) {
                         // BlockPos lost its Vec3i/Vec3i-subtype copy constructor in 26.3, so the
                         // coordinates are copied explicitly (this compiles on every 26.x release).
                         this.validFarmlandAroundVillager.add(new BlockPos(mut.getX(), mut.getY(), mut.getZ()));
@@ -146,7 +147,8 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
         return this.aboveFarmlandPos != null;
     }
 
-    private boolean isValidTarget(BlockPos pos, ServerLevel level, Villager villager) {
+    private boolean isValidTarget(BlockPos pos, ServerLevel level, Villager villager,
+                                  boolean customCropsAvailable) {
         BlockState state = level.getBlockState(pos);
         Block block = state.getBlock();
         // Harvest targets are valid regardless of what the villager holds.
@@ -159,7 +161,7 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
         }
         // Reflective CustomCrops lookups only make sense when that plugin is installed; without the guard
         // every non-mature cell of the 3x3x3 scan below pays for one.
-        if (CustomCropsCompat.isAvailable()) {
+        if (customCropsAvailable) {
             CustomCropsCompat.State customCrop = CustomCropsCompat.stateAt(level.getWorld(),
                     pos.getX(), pos.getY(), pos.getZ());
             if (customCrop != null && customCrop.mature()) {
@@ -175,7 +177,7 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
         boolean plantSpot = (state.isAir() && this.isVanillaFarmland(level, pos))
                 || this.isPlantableWater(level, pos)
                 || (state.isAir() && this.isCePlantableSoil(level, pos.below()))
-                || (CustomCropsCompat.isAvailable() && CustomCropsCompat.isPotentialPlantingSpot(
+                || (customCropsAvailable && CustomCropsCompat.isPotentialPlantingSpot(
                         new Location(level.getWorld(), pos.getX(), pos.getY(), pos.getZ())));
         return plantSpot && this.hasPlantableSeedFor(level, pos);
     }
@@ -220,12 +222,13 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
 
     @Override
     protected void tick(ServerLevel level, Villager villager, long gameTime) {
+        boolean customCropsAvailable = CustomCropsCompat.isAvailable();
         // Work water targets from a dry neighboring cell because navigation avoids wading.
         // Allow squared reach 2.25 for diagonal neighbors, including unplanted water targets;
         // the land-crop limit of 1.0 cannot reach these cells.
         double reach = this.aboveFarmlandPos != null && (this.isTallWaterCell(level, this.aboveFarmlandPos)
                 || this.isPlantableWater(level, this.aboveFarmlandPos)
-                || this.isCustomCropTarget(level, this.aboveFarmlandPos)) ? 2.0 : 1.0;
+                || this.isCustomCropTarget(level, this.aboveFarmlandPos, customCropsAvailable)) ? 2.0 : 1.0;
         if (this.aboveFarmlandPos == null
                 || this.aboveFarmlandPos.closerToCenterThan(villager.position(),
                         reach)) {
@@ -237,7 +240,7 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
                 // CraftEngine proxy because the vanilla state only shows the base block.
                 ImmutableBlockState ceState = VillagerBlockAccess.ceStateAt(level, this.aboveFarmlandPos);
                 FDCrop fdCrop = ceState == null ? null : CropRegistry.matureCropOf(ceState);
-                CustomCropsCompat.State customCrop = CustomCropsCompat.isAvailable()
+                CustomCropsCompat.State customCrop = customCropsAvailable
                         ? CustomCropsCompat.stateAt(level.getWorld(), this.aboveFarmlandPos.getX(),
                                 this.aboveFarmlandPos.getY(), this.aboveFarmlandPos.getZ())
                         : null;
@@ -266,12 +269,12 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
                 boolean planted = false;
                 if (state.isAir() && (this.isVanillaFarmland(level, this.aboveFarmlandPos)
                         || this.isCePlantableSoil(level, this.aboveFarmlandPos.below()))) {
-                    planted = this.plantSeeds(level, villager, this.aboveFarmlandPos);
+                    planted = this.plantSeeds(level, villager, this.aboveFarmlandPos, customCropsAvailable);
                 } else if (this.isPlantableWater(level, this.aboveFarmlandPos)) {
-                    planted = this.plantSeeds(level, villager, this.aboveFarmlandPos);
-                } else if (CustomCropsCompat.isPotentialPlantingSpot(new Location(level.getWorld(),
+                    planted = this.plantSeeds(level, villager, this.aboveFarmlandPos, customCropsAvailable);
+                } else if (customCropsAvailable && CustomCropsCompat.isPotentialPlantingSpot(new Location(level.getWorld(),
                         this.aboveFarmlandPos.getX(), this.aboveFarmlandPos.getY(), this.aboveFarmlandPos.getZ()))) {
-                    planted = this.plantSeeds(level, villager, this.aboveFarmlandPos);
+                    planted = this.plantSeeds(level, villager, this.aboveFarmlandPos, customCropsAvailable);
                 }
 
                 // Move on if the crop is not mature yet, or if nothing productive happened at this
@@ -293,10 +296,13 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
         }
     }
 
-    private boolean isCustomCropTarget(ServerLevel level, BlockPos pos) {
+    private boolean isCustomCropTarget(ServerLevel level, BlockPos pos, boolean customCropsAvailable) {
         ImmutableBlockState ce = VillagerBlockAccess.ceStateAt(level, pos);
         if (ce != null && CropRegistry.cropOf(ce) != null) {
             return true;
+        }
+        if (!customCropsAvailable) {
+            return false;
         }
         CustomCropsCompat.State custom = CustomCropsCompat.stateAt(level.getWorld(), pos.getX(), pos.getY(), pos.getZ());
         return custom != null;
@@ -476,7 +482,8 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
                 + " at " + pos);
     }
 
-    private boolean plantSeeds(ServerLevel level, Villager villager, BlockPos pos) {
+    private boolean plantSeeds(ServerLevel level, Villager villager, BlockPos pos,
+                               boolean customCropsAvailable) {
         SimpleContainer inventory = villager.getInventory();
         // Prefer vanilla-compatible seeds when both vanilla and addon seeds are available.
         for (int pass = 0; pass < 2; pass++) {
@@ -500,7 +507,7 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
                     stack.shrink(1);
                     return true;
                 }
-                String customCropId = CustomCropsCompat.isAvailable() ? CustomCropsCompat.cropId(bukkit) : null;
+                String customCropId = customCropsAvailable ? CustomCropsCompat.cropId(bukkit) : null;
                 Location customCropLocation = new Location(level.getWorld(), pos.getX(), pos.getY(), pos.getZ());
                 if (customCropId != null && CustomCropsCompat.canPlantAt(customCropLocation, customCropId)) {
                     if (!CraftEventFactory.callEntityChangeBlockEvent(villager, pos, level.getBlockState(pos))) {

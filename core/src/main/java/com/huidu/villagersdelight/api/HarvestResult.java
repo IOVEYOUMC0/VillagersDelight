@@ -18,6 +18,11 @@ public record HarvestResult(boolean harvested, List<ItemStack> drops) {
         drops = drops == null ? List.of() : drops.stream().map(ItemStack::clone).toList();
     }
 
+    @Override
+    public List<ItemStack> drops() {
+        return drops.stream().map(ItemStack::clone).toList();
+    }
+
     public static HarvestResult failure() {
         return new HarvestResult(false, List.of());
     }
