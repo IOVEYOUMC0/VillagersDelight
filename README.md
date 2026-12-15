@@ -27,7 +27,7 @@ bread, carrots, potatoes and beetroot still use Minecraft's own consumption logi
 ## Modules
 
 - `core/` — version-agnostic: crop index over CraftEngine, CE block access, config, plugin lifecycle.
-- `nms-1.21.5/` — paperweight build for MC 1.21.5, the lower bound of the 1.21.5–1.21.8 layer; produces the final plugin jar (bundles core).
+- `nms-1.21.5/` — paperweight build for MC 1.21.5, the lower bound of the 1.21.5–1.21.10 layer; produces the final plugin jar (bundles core).
 - `nms-1211/` — paperweight build for MC 1.21.11, produces the final plugin jar (bundles core).
 - `nms-26/` — paperweight build for MC 26.1.2/26.2, produces the final plugin jar.
 - `nms-263/` — paperweight build for MC 26.3 stable, produces the final plugin jar.
@@ -94,7 +94,7 @@ api jar is needed when another plugin wants a small compile-only dependency.
 The [code-path verification](docs/verification-code-paths-2026-10-12.md) also covers crop-rule
 reloads with unchanged inventory and one bonemeal attempt per work cycle.
 
-The version selector maps 1.21.5–1.21.8 to `impl215`, 1.21.9–1.21.11 to `impl1211`,
+The version selector maps 1.21.5–1.21.10 to `impl215`, 1.21.11 to `impl1211`,
 26.1.2–26.2 to `impl26`, and 26.3 to `impl263` (built against the 26.3 stable dev bundle).
 Legacy `pickup.use-datapack-tag` mode writes the pickup pack for the next full restart; it never
 reloads server data automatically. Metadata uses official release formats (1.21.5: 71, 1.21.6: 80,
@@ -109,7 +109,7 @@ compatibility guarantee.
 | --- | --- | --- | --- |
 | 1.21.5 | `nms-1.21.5` | Matching Paper build passed | No live run in this check |
 | 1.21.6–1.21.8 | `nms-1.21.5` selected | Uses the 1.21.5 compile anchor | No per-patch build or live verification |
-| 1.21.9 / 1.21.10 | `nms-1211` selected | Uses the 1.21.11 layer; the source also builds against the 1.21.10 dev bundle | No per-patch live run |
+| 1.21.9 / 1.21.10 | `nms-1.21.5` selected | Compiled the layer against both Paper dev bundles. Both use `npc.Villager` and `level.GameRules` | No per-patch live run |
 | 1.21.11 | `nms-1211` | Matching Paper build passed, layer-specific shared classes bundled | No live run in this check |
 | 26.1.2 | `nms-26` | Matching Paper build and three native inventory/behavior tests passed | No new live run on this patch |
 | 26.2 | `nms-26` | Purpur 26.2-2622 passed 17 native menu/farming/pickup and 28 separate compost assertions; prior Folia startup passed | Client interaction, natural full-day schedules and live Folia cross-region tests pending |
@@ -143,11 +143,14 @@ through a disabled plugin scheduler. Third-party AI combinations still require t
 ## Build
 
 Each module is an independent Gradle project (paperweight versions are bound to the MC version,
-so they cannot share one build). Run `./gradlew shadowJar` inside the module you need.
+so they cannot share one build). Set `JAVA_HOME` to JDK 21 for `core`, both 1.21.x layers and
+`launcher`. Use JDK 25 for the two 26.x layers, then switch back to JDK 21 before packaging.
+The compiler toolchain does not select the JVM that starts the Gradle wrapper.
 
 - `nms-1.21.5` — Java 21 toolchain, Gradle 9.0, dev bundle `1.21.5-R0.1-SNAPSHOT`.
+  Run `./gradlew compileJava -PpaperDevBundle=1.21.10-R0.1-SNAPSHOT --rerun-tasks` to check 1.21.10.
+  Use `1.21.9-R0.1-SNAPSHOT` for 1.21.9. Run `./gradlew clean build` with the default bundle before packaging.
 - `nms-1211` — Java 21 toolchain, Gradle 9.1, dev bundle `1.21.11-R0.1-SNAPSHOT`.
-  Compatibility check against 1.21.10: `./gradlew build -PpaperDevBundle=1.21.10-R0.1-SNAPSHOT --rerun-tasks`.
 - `nms-26` — Java 25 toolchain (auto-downloaded via foojay), Gradle 9.1, default dev bundle
   `26.1.2.build.74-stable`. MC 26.1+ requires Java 25, so this module compiles with release 25.
   The bundle is overridable for compatibility checks against another release without editing the build:

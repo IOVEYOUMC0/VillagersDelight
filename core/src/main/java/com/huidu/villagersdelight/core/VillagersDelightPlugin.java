@@ -149,9 +149,7 @@ public final class VillagersDelightPlugin extends JavaPlugin {
         }
     }
 
-    // Ordered newest-first. FarmlandBlock is the 26.x rename of FarmBlock; the villager class moved from
-    // npc.Villager to npc.villager.Villager in 1.21.9. Paper 26.3 changed six NMS symbols, so it gets its
-    // own impl263 layer built against the 26.3 stable dev bundle; impl26 stays on the 26.1/26.2 anchor.
+    // Villager and GameRules moved packages in 1.21.11. The 26.x layers use FarmlandBlock.
     private static final List<NmsCandidate> NMS_CANDIDATES = List.of(
             new NmsCandidate("com.huidu.villagersdelight.impl263.NmsVillagerAi",
                     List.of("26.3"),
@@ -161,15 +159,12 @@ public final class VillagersDelightPlugin extends JavaPlugin {
                     List.of("26.1.", "26.2"),
                     List.of("net.minecraft.world.level.block.FarmlandBlock",
                             "net.minecraft.world.entity.npc.villager.Villager")),
-            // 1.21.9 and 1.21.10 moved the villager to npc.villager.Villager and still ship FarmBlock, exactly like
-            // 1.21.11, so they run the same layer. Without them the lookup matched no layer at all and villagers
-            // silently fell back to vanilla farming.
             new NmsCandidate("com.huidu.villagersdelight.impl1211.NmsVillagerAi",
-                    List.of("1.21.9", "1.21.10", "1.21.11"),
+                    List.of("1.21.11"),
                     List.of("net.minecraft.world.level.block.FarmBlock",
                             "net.minecraft.world.entity.npc.villager.Villager")),
             new NmsCandidate("com.huidu.villagersdelight.impl215.NmsVillagerAi",
-                    List.of("1.21.5", "1.21.6", "1.21.7", "1.21.8"),
+                    List.of("1.21.5", "1.21.6", "1.21.7", "1.21.8", "1.21.9", "1.21.10"),
                     List.of("net.minecraft.world.level.block.FarmBlock",
                             "net.minecraft.world.entity.npc.Villager")));
 

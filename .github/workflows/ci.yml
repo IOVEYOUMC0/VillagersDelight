@@ -6,8 +6,7 @@ name: CI
 # Every module is therefore built with its own wrapper, after the modules it consumes, because launcher merges
 # their build/libs jars into the shaded plugin jar.
 #
-# `gradle test` runs no tests in this repository: verification is the four JavaExec `check*` tasks, invoked
-# explicitly below.
+# Core runs five JavaExec checks. Both 26.x layers also run JUnit tests.
 
 on:
   push:
@@ -28,18 +27,6 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Set up JDK 25
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '25'
-
-      # setup-java exports JAVA_HOME_21_X64 / JAVA_HOME_25_X64; Gradle only discovers toolchains in its known
-      # locations, so both are named explicitly and the per-module toolchain request resolves.
-      - name: Toolchains available to Gradle
-        run: |
-          echo "GRADLE_OPTS=-Dorg.gradle.java.installations.paths=${JAVA_HOME_21_X64},${JAVA_HOME_25_X64}" >> "$GITHUB_ENV"
-
       - name: Core (record checks)
         working-directory: core
         run: |
@@ -47,23 +34,29 @@ jobs:
           ./gradlew --no-daemon --stacktrace build
           ./gradlew --no-daemon checkFoodRules checkCraftMirror checkBehaviorWithdraw checkServerCompatibility checkApi
 
-      - name: NMS 1.21.5 layer
+      - name: NMS 1.21.9 and 1.21.10 compatibility compiles
         working-directory: nms-1.21.5
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace build
+          ./gradlew --no-daemon --stacktrace compileJava -PpaperDevBundle=1.21.9-R0.1-SNAPSHOT --rerun-tasks
+          ./gradlew --no-daemon --stacktrace compileJava -PpaperDevBundle=1.21.10-R0.1-SNAPSHOT --rerun-tasks
 
-      - name: NMS 1.21.10 compatibility compile
-        working-directory: nms-1211
+      - name: NMS 1.21.5 layer
+        working-directory: nms-1.21.5
         run: |
-          chmod +x ./gradlew
-          ./gradlew --no-daemon --stacktrace build -PpaperDevBundle=1.21.10-R0.1-SNAPSHOT --rerun-tasks
+          ./gradlew --no-daemon --stacktrace clean build
 
       - name: NMS 1.21.11 layer
         working-directory: nms-1211
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace build
+
+      - name: Set up JDK 25 for the 26.x layers
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
 
       - name: NMS 26.1/26.2 layer
         working-directory: nms-26
@@ -76,6 +69,12 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace build
+
+      - name: Restore JDK 21 for the Gradle 8 launcher
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
 
       - name: Launcher (shaded plugin jar)
         working-directory: launcher

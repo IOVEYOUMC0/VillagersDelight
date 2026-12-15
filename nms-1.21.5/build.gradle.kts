@@ -16,9 +16,10 @@ repositories {
 // CraftEngine is resolved from Maven. Overridable so a compatibility check can build the same sources
 // against another release without editing this file:  gradlew build -PceVersion=26.8.2
 val ceVersion = providers.gradleProperty("ceVersion").getOrElse("26.9.1")
+val devBundle = providers.gradleProperty("paperDevBundle").getOrElse("1.21.5-R0.1-SNAPSHOT")
 
 dependencies {
-    paperweight.paperDevBundle("1.21.5-R0.1-SNAPSHOT")
+    paperweight.paperDevBundle(devBundle)
     compileOnly("org.jetbrains:annotations:26.1.0")
     // CraftEngine from the official Maven repository.
     compileOnly("net.momirealms:craft-engine-bukkit:$ceVersion")
