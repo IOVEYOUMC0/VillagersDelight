@@ -6,7 +6,7 @@ name: CI
 # Every module is therefore built with its own wrapper, after the modules it consumes, because launcher merges
 # their build/libs jars into the shaded plugin jar.
 #
-# Core runs five JavaExec checks. Both 26.x layers also run JUnit tests.
+# Core runs six JavaExec checks. Both 26.x layers also run JUnit tests.
 
 on:
   push:
@@ -32,7 +32,7 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace build
-          ./gradlew --no-daemon checkFoodRules checkCraftMirror checkBehaviorWithdraw checkServerCompatibility checkApi
+          ./gradlew --no-daemon checkFoodRules checkCraftMirror checkBehaviorWithdraw checkServerCompatibility checkApi checkCropRegistryReload
 
       - name: NMS 1.21.9 and 1.21.10 compatibility compiles
         working-directory: nms-1.21.5

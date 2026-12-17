@@ -32,15 +32,18 @@ dependencies {
 // The core layer (version-agnostic) lives under ../core and is compiled into this jar together
 // with the NMS implementation, so the final plugin jar is self-contained.
 // The shared NMS behaviour sources live in ../nms-common and are compiled into every adapter jar, but
-// into a layer-specific package: all three layers are merged into one plugin jar, and a single shared
+// into a layer-specific package: all four layers are merged into one plugin jar, and a single shared
 // com.huidu.villagersdelight.common copy can only be built against one dev bundle (26.x widened
 // BlockState.is to Object), so it would fail with NoSuchMethodError on the servers of the other layers.
 val layerNmsSources = layout.buildDirectory.dir("generated/nms-common")
 val prepareLayerNmsSources = tasks.register<Sync>("prepareLayerNmsSources") {
     from("../nms-common/src/main/java")
     into(layerNmsSources)
+    filteringCharset = "UTF-8"
     filter { line: String ->
         line.replace("com.huidu.villagersdelight.common", "com.huidu.villagersdelight.impl1211.common")
+            .replace("package com.huidu.villagersdelight.nms;", "package com.huidu.villagersdelight.impl1211;")
+            .replace("FarmlandBlock", "FarmBlock")
     }
 }
 

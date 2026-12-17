@@ -2,11 +2,10 @@ package com.huidu.villagersdelight.core;
 
 import net.momirealms.craftengine.bukkit.api.CraftEngineBlocks;
 import net.momirealms.craftengine.core.block.BlockDefinition;
-import net.momirealms.craftengine.core.block.DelegatingBlockState;
 import net.momirealms.craftengine.core.block.ImmutableBlockState;
 import net.momirealms.craftengine.core.block.property.Property;
+import net.momirealms.craftengine.core.plugin.CraftEngine;
 import net.momirealms.craftengine.core.util.Key;
-import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -15,36 +14,78 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 
-// Snapshot of the configured CE crops the villager AI should harvest and plant. Built from the
-// explicit crop list in config.yml (no auto-detection); each entry must resolve to a loaded CE
-// block with an "age", "growth", or "stage" property. The lookup paths used by the NMS layer are O(1): one
-// instanceof against DelegatingBlockState plus a map get.
+// The published configuration and its derived indexes serve all regions. A crop is usable only
+// when its CE block has a numeric age, growth or stage property.
 public final class CropRegistry {
 
     private static volatile CropRegistry instance;
 
+    private final VillagersDelightConfig config;
     private final Map<Key, FDCrop> crops;
     private final Set<Key> extraSoils;
-    private final Map<Key, List<ItemStack>> harvestDrops;
     // Derived indexes. The villager farm scan asks these questions once per scanned cell, and every
     // input is fixed for the lifetime of a snapshot, so they are built once instead of scanned linearly.
     private final Map<Key, FDCrop> cropsBySeed;
     private final List<FDCrop> waterCrops;
     private final Set<Key> plantableSoils;
 
-    private CropRegistry(Map<Key, FDCrop> crops, Set<Key> extraSoils, Map<Key, List<ItemStack>> harvestDrops,
-                         Map<Key, FDCrop> cropsBySeed, List<FDCrop> waterCrops, Set<Key> plantableSoils) {
-        this.crops = crops;
-        this.extraSoils = extraSoils;
-        this.harvestDrops = harvestDrops;
-        this.cropsBySeed = cropsBySeed;
-        this.waterCrops = waterCrops;
-        this.plantableSoils = plantableSoils;
+    private CropRegistry(VillagersDelightConfig config, Map<Key, FDCrop> crops) {
+        this.config = config;
+        this.crops = Map.copyOf(crops);
+        this.extraSoils = config.extraSoils();
+        Map<Key, FDCrop> bySeed = new HashMap<>();
+        List<FDCrop> water = new ArrayList<>();
+        Set<Key> soilIndex = new HashSet<>(this.extraSoils);
+        for (FDCrop crop : crops.values()) {
+            if (crop.seedItem() != null) {
+                bySeed.putIfAbsent(crop.seedItem(), crop);
+            }
+            if (crop.water() != null) {
+                water.add(crop);
+            }
+            soilIndex.addAll(crop.soils());
+        }
+        this.cropsBySeed = Map.copyOf(bySeed);
+        this.waterCrops = List.copyOf(water);
+        this.plantableSoils = Set.copyOf(soilIndex);
+    }
+
+    VillagersDelightConfig config() {
+        return config;
     }
 
     public static void reload(VillagersDelightPlugin plugin) {
-        instance = build(plugin.config());
+        synchronized (plugin) {
+            VillagersDelightConfig cfg = plugin.config();
+            if (cfg != null && plugin.isEnabled()) reload(cfg);
+        }
+    }
+
+    static CropRegistry reload(VillagersDelightConfig cfg) {
+        return reload(cfg, () -> {
+            CraftEngine engine = CraftEngine.instance();
+            return engine != null && !engine.isEnabling() && !engine.isReloading()
+                    && !CraftEngineBlocks.loadedBlocks().isEmpty();
+        }, CropRegistry::resolveCrops);
+    }
+
+    // The config and its derived indexes share one publication. CE can start rebuilding while
+    // definitions are being resolved, so check again before exposing the candidate to region ticks.
+    static CropRegistry reload(VillagersDelightConfig cfg, BooleanSupplier ready,
+                               Function<VillagersDelightConfig, Map<Key, FDCrop>> resolve) {
+        boolean needsBlocks = cfg.crops().keySet().stream().anyMatch(id -> !cfg.isCropDisabled(id));
+        if (needsBlocks && !ready.getAsBoolean()) throw notReady();
+        CropRegistry candidate = new CropRegistry(cfg, resolve.apply(cfg));
+        if (needsBlocks && !ready.getAsBoolean()) throw notReady();
+        instance = candidate;
+        return candidate;
+    }
+
+    private static VillagersDelightConfig.CraftEngineNotReadyException notReady() {
+        return new VillagersDelightConfig.CraftEngineNotReadyException("CraftEngine blocks are not ready");
     }
 
     @Nullable
@@ -172,7 +213,7 @@ public final class CropRegistry {
         return new ArrayList<>(this.crops.values());
     }
 
-    private static CropRegistry build(VillagersDelightConfig cfg) {
+    private static Map<Key, FDCrop> resolveCrops(VillagersDelightConfig cfg) {
         Map<Key, FDCrop> crops = new HashMap<>();
         for (Map.Entry<Key, VillagersDelightConfig.CropEntry> entry : cfg.crops().entrySet()) {
             Key id = entry.getKey();
@@ -193,23 +234,10 @@ public final class CropRegistry {
             boolean hasHalf = definition.hasProperty("half");
             Set<Key> soils = new HashSet<>(entry.getValue().soils());
             soils.addAll(cfg.extraSoils());
-            crops.put(id, new FDCrop(id, ageMax, hasHalf, entry.getValue().seed(), soils, parseHarvestMode(entry.getValue().harvestMode()), entry.getValue().water(), entry.getValue().plantBlock()));
+            crops.put(id, new FDCrop(id, ageMax, hasHalf, entry.getValue().seed(), Set.copyOf(soils), parseHarvestMode(entry.getValue().harvestMode()), entry.getValue().water(), entry.getValue().plantBlock()));
             VillagersDelightPlugin.debug("crop " + id + " registered (age max " + ageMax + ", seed " + entry.getValue().seed() + ", soils " + soils + ")");
         }
-        Map<Key, FDCrop> bySeed = new HashMap<>();
-        List<FDCrop> water = new ArrayList<>();
-        Set<Key> soilIndex = new HashSet<>(cfg.extraSoils());
-        for (FDCrop crop : crops.values()) {
-            if (crop.seedItem() != null) {
-                bySeed.putIfAbsent(crop.seedItem(), crop);
-            }
-            if (crop.water() != null) {
-                water.add(crop);
-            }
-            soilIndex.addAll(crop.soils());
-        }
-        return new CropRegistry(crops, cfg.extraSoils(), cfg.harvestDrops(),
-                Map.copyOf(bySeed), List.copyOf(water), Set.copyOf(soilIndex));
+        return crops;
     }
 
     private static int maxOf(Property<?> property) {

@@ -1,6 +1,7 @@
 package com.huidu.villagersdelight.api;
 
 import com.huidu.villagersdelight.core.CeBlockAccess;
+import com.huidu.villagersdelight.core.CeHarvest;
 import com.huidu.villagersdelight.core.CeItemAccess;
 import com.huidu.villagersdelight.core.CropRegistry;
 import com.huidu.villagersdelight.core.FDCrop;
@@ -16,7 +17,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * Read-only API for other plugins that need VillagersDelight's crop configuration.
+ * Crop queries and farming operations for other plugins.
  *
  * All ids are plain namespace:path strings, so a consumer does not need a CraftEngine
  * dependency for ordinary crop queries. The API reflects the current registry snapshot; it is
@@ -158,47 +159,46 @@ public final class VillagersDelightApi {
         return harvest(block, true);
     }
 
-    /** Harvests without spawning world items; the caller owns the returned drops. */
+    /**
+     * Reads a mature target without removing, resetting or replanting it. Only the block loot table
+     * is sampled. Break functions can change the world and are never invoked for a preview.
+     */
     public HarvestResult harvestPreview(Block block) {
-        return harvest(block, false);
+        return harvest(block, HarvestAction.PREVIEW);
     }
 
-    /**
-     * Harvests a configured mature crop. When spawnDrops is true the returned drops are also
-     * spawned naturally at the harvested block; otherwise only copies are returned.
-     */
+    /** Both modes remove the crop. False hands the drops to the caller without spawning them. */
     public HarvestResult harvest(Block block, boolean spawnDrops) {
-        if (!owns(block)) {
-            return HarvestResult.failure();
-        }
-        FDCrop crop = CeBlockAccess.cropAt(block);
+        return harvest(block, spawnDrops ? HarvestAction.SPAWN : HarvestAction.COLLECT);
+    }
+
+    private enum HarvestAction { PREVIEW, COLLECT, SPAWN }
+
+    private HarvestResult harvest(Block block, HarvestAction action) {
+        if (!owns(block)) return HarvestResult.failure();
         var state = CeBlockAccess.customStateAt(block);
-        if (crop == null || state == null) {
-            return HarvestResult.failure();
-        }
+        FDCrop crop = CropRegistry.cropOf(state);
+        if (crop == null) return HarvestResult.failure();
         Block target = block;
         if (crop.harvestMode() == FDCrop.HarvestMode.TALL && !crop.isUpperHalf(state)) {
             target = block.getRelative(BlockFace.UP);
-            crop = CeBlockAccess.cropAt(target);
+            if (!owns(target)) return HarvestResult.failure();
             state = CeBlockAccess.customStateAt(target);
-            if (crop == null || state == null || !crop.isUpperHalf(state)) {
-                return HarvestResult.failure();
-            }
+            if (CropRegistry.cropOf(state) != crop) return HarvestResult.failure();
         }
-        if (!crop.isMature(state)) {
-            return HarvestResult.failure();
-        }
+        if (!crop.isMature(state)) return HarvestResult.failure();
 
-        List<ItemStack> drops = CeBlockAccess.harvestDrops(target);
-        if (!CeBlockAccess.removeBlock(target)) {
-            return HarvestResult.failure();
-        }
+        List<ItemStack> drops = CeHarvest.collect(target, crop, state, action == HarvestAction.PREVIEW);
+        if (drops == null) return HarvestResult.failure();
+        if (action == HarvestAction.PREVIEW) return HarvestResult.success(drops);
+
         if (crop.harvestMode() == FDCrop.HarvestMode.TALL) {
             CeBlockAccess.resetTallLower(target.getRelative(BlockFace.DOWN), crop);
-        } else if (crop.harvestMode() == FDCrop.HarvestMode.PICK) {
+        } else if (crop.harvestMode() == FDCrop.HarvestMode.PICK && CeBlockAccess.customStateAt(target) == null
+                && CeBlockAccess.canPlantAt(target, crop)) {
             CeBlockAccess.placeCrop(target, crop.plantBlock().toString(), 0, false);
         }
-        if (spawnDrops) {
+        if (action == HarvestAction.SPAWN) {
             var world = target.getWorld();
             var location = target.getLocation().add(0.5, 0.5, 0.5);
             for (ItemStack drop : drops) {

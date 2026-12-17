@@ -5,12 +5,9 @@ import org.bukkit.inventory.ItemStack;
 import java.util.List;
 
 /**
- * Result of block.Block).
- *
- * The returned stacks are copies owned by the caller. harvest(Block) spawns the same
- * drops at the harvested block as well; use harvestPreview(Block) (or
- * harvest(Block, false)) when only copies are wanted. When harvested is false the
- * block was not a configured mature crop and was left untouched.
+ * A successful preview indicates a mature target. Its drops sample only the block loot table
+ * and must not be granted to a player. A real harvest succeeds only after removal. The caller
+ * may distribute the returned stacks only when using harvest(block, false).
  */
 public record HarvestResult(boolean harvested, List<ItemStack> drops) {
 

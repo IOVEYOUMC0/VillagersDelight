@@ -6,6 +6,11 @@ import com.huidu.villagersdelight.api.HarvestMode;
 import com.huidu.villagersdelight.api.HarvestResult;
 import com.huidu.villagersdelight.api.VillagersDelightApi;
 
+import net.momirealms.craftengine.core.world.World;
+import net.momirealms.craftengine.core.world.WorldPosition;
+
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -28,6 +33,24 @@ public final class VillagersDelightApiCheck {
         check(!api.isMature(null), "null block is not mature");
         check(api.age(null) == -1, "null block has no age");
         check(!api.isUpperHalf(null) && !api.isLowerHalf(null) && !api.isTallCrop(null), "null half checks");
+        check(!api.harvestPreview(null).harvested(), "null preview fails closed");
+        for (int mask = 0; mask < 8; mask++) {
+            boolean current = (mask & 1) != 0;
+            boolean accepted = (mask & 2) != 0;
+            boolean empty = (mask & 4) != 0;
+            int[] calls = new int[2];
+            boolean confirmed = CeBlockAccess.confirmRemoval(() -> current, () -> {
+                calls[0]++;
+                return accepted;
+            }, () -> {
+                calls[1]++;
+                return empty;
+            });
+            check(confirmed == (current && accepted && empty), "removal must be confirmed by the world");
+            check(calls[0] == (current ? 1 : 0), "never remove a replacement crop");
+            check(calls[1] == (current && accepted ? 1 : 0), "check the world only after accepted removal");
+        }
+        checkLootSideEffects();
         check(!api.harvest(null).harvested(), "null harvest fails closed");
         check(!api.plant(null, "testaddon:seed"), "null plant target fails");
         check(!api.canPlant(null, "testaddon:seed"), "null canPlant target fails");
@@ -60,6 +83,24 @@ public final class VillagersDelightApiCheck {
         }
         check(List.of(info).getFirst().equals(info), "record equality");
         System.out.println("VillagersDelight api checks passed");
+    }
+
+    private static void checkLootSideEffects() {
+        List<Integer> awards = new ArrayList<>();
+        World world = (World) Proxy.newProxyInstance(World.class.getClassLoader(), new Class<?>[]{World.class},
+                (proxy, method, args) -> {
+                    if (!method.getName().equals("dropExp")) throw new AssertionError(method);
+                    awards.add((Integer) args[1]);
+                    return null;
+                });
+        List<Runnable> pending = new ArrayList<>();
+        World capture = CeHarvest.captureDrops(world, new ArrayList<>(), pending);
+        WorldPosition pos = new WorldPosition(capture, 1, 2, 3);
+        pos.world().dropExp(pos, 7);
+        pos.world().dropExp(pos, 3);
+        check(awards.isEmpty(), "loot evaluation spawned experience before removal");
+        pending.forEach(Runnable::run);
+        check(awards.equals(List.of(7, 3)), "deferred experience was lost or duplicated");
     }
 
     private static void check(boolean condition, String message) {

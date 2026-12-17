@@ -1,33 +1,18 @@
 package com.huidu.villagersdelight.core;
 
-import net.momirealms.craftengine.bukkit.api.BukkitAdaptor;
 import net.momirealms.craftengine.bukkit.api.CraftEngineBlocks;
-import net.momirealms.craftengine.bukkit.item.BukkitItem;
-import net.momirealms.craftengine.bukkit.world.BukkitExistingBlock;
 import net.momirealms.craftengine.core.block.BlockDefinition;
 import net.momirealms.craftengine.core.block.ImmutableBlockState;
 import net.momirealms.craftengine.core.block.behavior.BlockBehaviorFactory;
 import net.momirealms.craftengine.core.block.property.Property;
-import net.momirealms.craftengine.core.item.Item;
-import net.momirealms.craftengine.core.plugin.context.ContextHolder;
-import net.momirealms.craftengine.core.plugin.context.EventTrigger;
-import net.momirealms.craftengine.core.plugin.context.PlayerOptionalContext;
-import net.momirealms.craftengine.core.plugin.context.function.Function;
-import net.momirealms.craftengine.core.plugin.context.parameter.DirectContextParameters;
 import net.momirealms.craftengine.core.util.Key;
-import net.momirealms.craftengine.core.world.World;
-import net.momirealms.craftengine.core.world.WorldPosition;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
-import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Proxy;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.function.BooleanSupplier;
 
 // Thin wrapper over the CraftEngine Bukkit API used by the villager AI. Keeps all CE access in one
 // place so the NMS layer only sees plain Bukkit types and FDCrop.
@@ -47,90 +32,6 @@ public final class CeBlockAccess {
     public static FDCrop cropAt(Block block) {
         ImmutableBlockState state = customStateAt(block);
         return state == null ? null : CropRegistry.cropOf(state);
-    }
-
-    /**
-     * Drops declared by the custom block's configured loot table. The returned stacks are copies;
-     * callers own them. CE event-function drops are collected separately by eventDrops.
-     */
-    public static List<ItemStack> configuredDrops(Block block) {
-        ImmutableBlockState state = customStateAt(block);
-        if (state == null) {
-            return List.of();
-        }
-        try {
-            World world = BukkitAdaptor.adapt(block.getWorld());
-            WorldPosition position = new WorldPosition(world,
-                    block.getX() + 0.5, block.getY() + 0.5, block.getZ() + 0.5);
-            ContextHolder.Builder builder = ContextHolder.builder()
-                    .withParameter(DirectContextParameters.BLOCK, new BukkitExistingBlock(block))
-                    .withParameter(DirectContextParameters.POSITION, position)
-                    .withParameter(DirectContextParameters.CUSTOM_BLOCK_STATE, state);
-            List<ItemStack> drops = new ArrayList<>();
-            for (Item item : state.getDrops(builder.build(), world, null)) {
-                addCopy(drops, item);
-            }
-            return List.copyOf(drops);
-        } catch (RuntimeException | LinkageError unavailable) {
-            return List.of();
-        }
-    }
-
-    /**
-     * Executes the custom block's CE event functions while capturing natural item drops, so a
-     * function-based loot table (for example drop_loot) is included in the returned list.
-     * Non-item effects still run normally.
-     */
-    public static List<ItemStack> eventDrops(Block block, EventTrigger trigger) {
-        ImmutableBlockState state = customStateAt(block);
-        if (state == null) {
-            return List.of();
-        }
-        try {
-            World realWorld = BukkitAdaptor.adapt(block.getWorld());
-            List<ItemStack> captured = new ArrayList<>();
-            World captureWorld = (World) Proxy.newProxyInstance(
-                    World.class.getClassLoader(), new Class<?>[]{World.class},
-                    (proxy, method, args) -> {
-                        if (method.getName().equals("dropItemNaturally") && args != null && args.length == 2
-                                && args[1] instanceof Item item) {
-                            addCopy(captured, item);
-                            return null;
-                        }
-                        try {
-                            return method.invoke(realWorld, args);
-                        } catch (InvocationTargetException invocation) {
-                            throw invocation.getCause();
-                        }
-                    });
-            WorldPosition position = new WorldPosition(captureWorld,
-                    block.getX() + 0.5, block.getY() + 0.5, block.getZ() + 0.5);
-            ContextHolder.Builder builder = ContextHolder.builder()
-                    .withParameter(DirectContextParameters.WORLD, captureWorld)
-                    .withParameter(DirectContextParameters.BLOCK, new BukkitExistingBlock(block))
-                    .withParameter(DirectContextParameters.POSITION, position)
-                    .withParameter(DirectContextParameters.CUSTOM_BLOCK_STATE, state);
-            Function.execute(PlayerOptionalContext.of(null, builder), state.owner().value().eventFunctions(trigger));
-            return List.copyOf(captured);
-        } catch (RuntimeException | LinkageError unavailable) {
-            return List.of();
-        }
-    }
-
-    /** Loot-table drops plus captured CE event-function drops, in that order. */
-    public static List<ItemStack> harvestDrops(Block block) {
-        List<ItemStack> drops = new ArrayList<>(configuredDrops(block));
-        drops.addAll(eventDrops(block, EventTrigger.BLOCK_BREAK));
-        return List.copyOf(drops);
-    }
-
-    private static void addCopy(List<ItemStack> target, Item item) {
-        if (item instanceof BukkitItem bukkitItem) {
-            ItemStack stack = bukkitItem.getBukkitItem();
-            if (stack != null && !stack.isEmpty()) {
-                target.add(stack.clone());
-            }
-        }
     }
 
     /**
@@ -187,7 +88,7 @@ public final class CeBlockAccess {
             return false;
         }
         ImmutableBlockState state = customStateAt(lower);
-        if (state == null) {
+        if (state == null || !crop.blockId().equals(state.owner().value().id()) || crop.isUpperHalf(state)) {
             return false;
         }
         ImmutableBlockState reset = crop.resetAfterUpperHarvest(state);
@@ -208,9 +109,18 @@ public final class CeBlockAccess {
         return CraftEngineBlocks.place(location, state, playSound);
     }
 
-    // Removes a custom block from the world. No drops are produced by CE here; the caller decides.
-    public static boolean removeBlock(Block block) {
-        return CraftEngineBlocks.remove(block);
+    // Some CE versions acknowledge that the target was custom even when Level.removeBlock failed.
+    // A harvested crop must leave only air or its underlying fluid, never a replacement plant.
+    static boolean removeBlock(Block block, FDCrop crop, ImmutableBlockState expected) {
+        if (expected == null || crop == null) return false;
+        return confirmRemoval(
+                () -> customStateAt(block) == expected && CropRegistry.matureCropOf(expected) == crop,
+                () -> CraftEngineBlocks.remove(block),
+                () -> customStateAt(block) == null && (block.getType().isAir() || block.isLiquid()));
+    }
+
+    static boolean confirmRemoval(BooleanSupplier matches, BooleanSupplier remove, BooleanSupplier cleared) {
+        return matches.getAsBoolean() && remove.getAsBoolean() && cleared.getAsBoolean();
     }
 
     // Places a specific custom block state (e.g. a reset lower half after harvesting the upper one).

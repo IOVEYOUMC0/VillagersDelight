@@ -1,62 +1,61 @@
-package com.huidu.villagersdelight.impl215;
+package com.huidu.villagersdelight.nms;
 
-import com.huidu.villagersdelight.impl215.common.VillagerAiSettings;
-import com.huidu.villagersdelight.impl215.common.VillagerItems;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
-import com.huidu.villagersdelight.impl215.common.VillagerBlockAccess;
+import com.huidu.villagersdelight.common.VillagerAiSettings;
+import com.huidu.villagersdelight.common.VillagerBlockAccess;
+import com.huidu.villagersdelight.common.VillagerItems;
 import com.huidu.villagersdelight.core.CeBlockAccess;
+import com.huidu.villagersdelight.core.CeHarvest;
 import com.huidu.villagersdelight.core.CeItemAccess;
-import com.huidu.villagersdelight.core.CustomCropsCompat;
 import com.huidu.villagersdelight.core.CropRegistry;
+import com.huidu.villagersdelight.core.CustomCropsCompat;
+import com.huidu.villagersdelight.core.FDCrop;
 import com.huidu.villagersdelight.core.SeedSlotSignature;
 import com.huidu.villagersdelight.core.VillagersDelightPlugin;
-import com.huidu.villagersdelight.core.FDCrop;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.ai.behavior.BlockPosTracker;
 import net.minecraft.world.entity.ai.behavior.HarvestFarmland;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.WalkTarget;
-import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.CropBlock;
-import net.minecraft.world.level.block.FarmBlock;
+import net.minecraft.world.level.block.FarmlandBlock;
 import net.minecraft.world.level.block.LevelEvent;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gameevent.GameEvent;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.material.FluidState;
 import net.momirealms.craftengine.bukkit.api.BukkitAdaptor;
 import net.momirealms.craftengine.bukkit.world.BukkitExistingBlock;
 import net.momirealms.craftengine.core.block.ImmutableBlockState;
-import net.momirealms.craftengine.core.item.Item;
+import net.momirealms.craftengine.core.entity.player.InteractionHand;
 import net.momirealms.craftengine.core.plugin.context.ContextHolder;
 import net.momirealms.craftengine.core.plugin.context.EventTrigger;
-import net.momirealms.craftengine.core.plugin.context.function.Function;
 import net.momirealms.craftengine.core.plugin.context.PlayerOptionalContext;
+import net.momirealms.craftengine.core.plugin.context.function.Function;
 import net.momirealms.craftengine.core.plugin.context.parameter.DirectContextParameters;
-import net.momirealms.craftengine.core.entity.player.InteractionHand;
-import net.momirealms.craftengine.core.util.Key;
 import net.momirealms.craftengine.core.util.Cancellable;
+import net.momirealms.craftengine.core.util.Key;
 import net.momirealms.craftengine.core.world.World;
 import net.momirealms.craftengine.core.world.WorldPosition;
 import org.bukkit.Location;
 import org.bukkit.craftbukkit.event.CraftEventFactory;
-import org.bukkit.craftbukkit.inventory.CraftItemStack;
 
 import java.util.ArrayList;
 import java.util.List;
 
-// Replacement for the vanilla HarvestFarmland (1.21.5). Reproduces the vanilla logic so Purpur /
+// Replacement for the vanilla HarvestFarmland. Reproduces the vanilla logic so Purpur /
 // Paper behaviour (mob-griefing, EntityChangeBlockEvent) is preserved, and extends it with FD crop
-// handling: mature CE crops are harvested, CE seeds are planted on farmland and extra soil.
+// handling: mature CE crops are harvested, CE seeds are planted on farmland and rich soil.
 public final class VillagerFarmBehavior extends HarvestFarmland {
 
     private BlockPos aboveFarmlandPos;
@@ -94,7 +93,7 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
             }
             // A mirror is enough: everything below only reads the stack, and unlike asBukkitCopy it does not
             // deep-copy the component patch of every slot on every scan.
-            org.bukkit.inventory.ItemStack bukkit = CraftItemStack.asCraftMirror(stack);
+            org.bukkit.inventory.ItemStack bukkit = VillagerItems.bukkitStack(stack);
             FDCrop crop = configuredSeed(bukkit);
             String customCropsId = customCropsAvailable ? CustomCropsCompat.cropId(bukkit) : null;
             boolean vanillaSeed = this.isVanillaSeed(stack, bukkit);
@@ -123,7 +122,7 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
     @Override
     protected boolean checkExtraStartConditions(ServerLevel level, Villager villager) {
         if (!VillagerItems.isFarmer(villager)) return false;
-        if (!level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)) {
+        if (!level.getGameRules().get(GameRules.MOB_GRIEFING)) {
             return false;
         }
         boolean customCropsAvailable = CustomCropsCompat.isAvailable();
@@ -135,7 +134,9 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
                 for (int z = -1; z <= 1; z++) {
                     mut.set(villager.getX() + x, villager.getY() + y, villager.getZ() + z);
                     if (this.isValidTarget(mut, level, villager, customCropsAvailable)) {
-                        this.validFarmlandAroundVillager.add(new BlockPos(mut));
+                        // BlockPos lost its Vec3i/Vec3i-subtype copy constructor in 26.3, so the
+                        // coordinates are copied explicitly (all supported releases accept this form).
+                        this.validFarmlandAroundVillager.add(new BlockPos(mut.getX(), mut.getY(), mut.getZ()));
                     }
                 }
             }
@@ -246,7 +247,7 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
                 boolean harvested = false;
                 if (fdCrop != null) {
                     if (CraftEventFactory.callEntityChangeBlockEvent(villager, this.aboveFarmlandPos, state)) {
-                        harvested = this.harvestFdCrop(level, villager, this.aboveFarmlandPos, fdCrop);
+                        harvested = this.harvestFdCrop(level, this.aboveFarmlandPos, fdCrop, ceState);
                         if (harvested) {
                             VillagersDelightPlugin.debug("harvest: " + fdCrop.blockId() + " at " + this.aboveFarmlandPos);
                         }
@@ -320,32 +321,17 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
         }
     }
 
-    private boolean harvestFdCrop(ServerLevel level, Villager villager, BlockPos pos, FDCrop crop) {
-        if (crop.harvestMode() == FDCrop.HarvestMode.TALL) {
-            // Two-block crop: harvest only the mature upper half and reset the lower half so the
-            // stalk regrows; the stalk itself is never removed.
-            this.breakCeBlock(level, pos);
-            this.resetLowerAfterUpperHarvest(level, pos.below(), crop);
-            return true;
-        }
+    private boolean harvestFdCrop(ServerLevel level, BlockPos pos, FDCrop crop, ImmutableBlockState expected) {
+        // The change-block event can replace the plant before this callback resumes.
         if (crop.harvestMode() == FDCrop.HarvestMode.PICK) {
-            // Right-click style harvest (tomatoes): trigger the CE right-click event so the
-            // configured pick loot drops and the vine resets to age 0 like a player interaction.
-            return this.rightClickCeBlock(level, pos, crop);
+            return VillagerBlockAccess.ceStateAt(level, pos) == expected
+                    && CropRegistry.matureCropOf(expected) == crop && this.rightClickCeBlock(level, pos, crop);
         }
-        this.breakCeBlock(level, pos);
+        if (!breakCeBlock(level, pos, crop, expected)) return false;
+        if (crop.harvestMode() == FDCrop.HarvestMode.TALL) {
+            CeBlockAccess.resetTallLower(level.getWorld().getBlockAt(pos.getX(), pos.getY() - 1, pos.getZ()), crop);
+        }
         return true;
-    }
-
-    private void resetLowerAfterUpperHarvest(ServerLevel level, BlockPos lowerPos, FDCrop crop) {
-        ImmutableBlockState lower = VillagerBlockAccess.ceStateAt(level, lowerPos);
-        if (lower == null) {
-            return;
-        }
-        ImmutableBlockState reset = crop.resetAfterUpperHarvest(lower);
-        if (reset != lower) {
-            CeBlockAccess.placeState(level.getWorld().getBlockAt(lowerPos.getX(), lowerPos.getY(), lowerPos.getZ()), reset);
-        }
     }
 
     // Whether the block at pos is the water cell of a planted TALL crop (its lower half). The cell
@@ -421,53 +407,29 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
                     .withParameter(DirectContextParameters.EVENT, event));
             Function.execute(context, ceState.owner().value().eventFunctions(EventTrigger.RIGHT_CLICK));
             ImmutableBlockState after = VillagerBlockAccess.ceStateAt(level, pos);
-            return !event.isCancelled() && after != null && !crop.isMature(after);
+            boolean ok = !event.isCancelled() && after != null && !crop.isMature(after);
+            if (!ok) {
+                VillagersDelightPlugin.debug("pick: right-click did not harvest at " + pos
+                        + " cancelled=" + event.isCancelled()
+                        + " afterState=" + (after == null ? "null" : after.owner().value().id())
+                        + " stillMature=" + (after != null && crop.isMature(after)));
+            }
+            return ok;
         } catch (RuntimeException | LinkageError t) {
             VillagersDelightPlugin.debug("harvest: CE right-click event failed at " + pos + ": " + t);
             return false;
         }
     }
 
-    private void breakCeBlock(ServerLevel level, BlockPos pos) {
-        // A crop declares its drops in one of two places: a block loot table (wheat, beetroots, carrots,
-        // potatoes, onions, cabbages and the budding tomato all use default:loot_table/seed_crop) or the
-        // "on break" event functions (rice and any addon that builds its loot with drop_loot). A player break
-        // produces both - CraftEngine runs the event functions and its block-loot listener replaces the vanilla
-        // drops with the loot table - so a villager harvest has to drop both as well, with a player-less context
-        // so player-dependent entries (fortune, has_player) fall back to their base drops.
-        ImmutableBlockState ceState = VillagerBlockAccess.ceStateAt(level, pos);
-        int dropped = 0;
-        if (ceState != null) {
-            try {
-                World ceWorld =
-                        BukkitAdaptor.adapt(level.getWorld());
-                WorldPosition position = new WorldPosition(ceWorld,
-                        pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
-                ContextHolder.Builder builder = ContextHolder.builder()
-                        .withParameter(DirectContextParameters.BLOCK,
-                                new BukkitExistingBlock(
-                                        level.getWorld().getBlockAt(pos.getX(), pos.getY(), pos.getZ())))
-                        .withParameter(DirectContextParameters.POSITION, position)
-                        .withParameter(DirectContextParameters.CUSTOM_BLOCK_STATE, ceState);
-                for (Item item : ceState.getDrops(builder.build(), ceWorld, null)) {
-                    ceWorld.dropItemNaturally(position, item);
-                    dropped++;
-                }
-                Function.execute(PlayerOptionalContext.of(null, builder),
-                        ceState.owner().value().eventFunctions(EventTrigger.BLOCK_BREAK));
-            } catch (RuntimeException | LinkageError t) {
-                VillagersDelightPlugin.debug("harvest: CE break drop failed at " + pos + ": " + t);
-            }
-        }
-        // Break particles and sound. The BLOCK_BREAK_EFFECT level event drives the client break
-        // feedback; CraftEngine intercepts it and maps the sound to the custom block's own break
-        // sound, so a single call covers both effects.
+    private boolean breakCeBlock(ServerLevel level, BlockPos pos, FDCrop crop, ImmutableBlockState expected) {
         BlockState state = level.getBlockState(pos);
+        if (expected == null || VillagerBlockAccess.ceStateOf(state) != expected
+                || CropRegistry.matureCropOf(expected) != crop) return false;
+
+        var block = level.getWorld().getBlockAt(pos.getX(), pos.getY(), pos.getZ());
+        if (!CeHarvest.breakForVillager(block, crop, expected)) return false;
         level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, pos, Block.getId(state));
-        CeBlockAccess.removeBlock(level.getWorld().getBlockAt(pos.getX(), pos.getY(), pos.getZ()));
-        // Reported so a missing drop is visible in the debug log instead of only being noticed in game.
-        VillagersDelightPlugin.debug("harvest: " + (dropped == 0 ? "no loot table drops" : dropped + " loot table drop(s)")
-                + " at " + pos);
+        return true;
     }
 
     private boolean plantSeeds(ServerLevel level, Villager villager, BlockPos pos,
@@ -481,7 +443,7 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
                     continue;
                 }
                 // A mirror is enough for the id lookups below, and it avoids copying the component patch.
-                org.bukkit.inventory.ItemStack bukkit = CraftItemStack.asCraftMirror(stack);
+                org.bukkit.inventory.ItemStack bukkit = VillagerItems.bukkitStack(stack);
                 if ((pass == 0) != this.isVanillaSeed(stack, bukkit)) {
                     continue;
                 }
@@ -540,7 +502,7 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
     private boolean isVanillaFarmland(ServerLevel level, BlockPos pos) {
         BlockPos belowPos = pos.below();
         return VillagerBlockAccess.ceStateAt(level, belowPos) == null
-                && level.getBlockState(belowPos).getBlock() instanceof FarmBlock;
+                && level.getBlockState(belowPos).getBlock() instanceof FarmlandBlock;
     }
 
     // CraftItemStack.asBukkitCopy deep-copies the stack including its component patch, and the WORK
@@ -572,7 +534,7 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
         if (ceBelow != null) {
             return CropRegistry.canPlantOn(crop, ceBelow);
         }
-        return level.getBlockState(pos.below()).getBlock() instanceof FarmBlock;
+        return level.getBlockState(pos.below()).getBlock() instanceof FarmlandBlock;
     }
 
     // Whether a position is a planting spot for any crop with a configured water id: a fluid

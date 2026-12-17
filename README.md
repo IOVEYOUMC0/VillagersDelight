@@ -73,10 +73,16 @@ if (api.isAvailable()) {
 - Live block queries: `cropAt(Block)`, `isMature(Block)`, `age(Block)` (`-1` when not a crop),
   `isUpperHalf(Block)`, `isLowerHalf(Block)` and `isTallCrop(Block)`. They check region ownership and
   fail closed on the wrong Folia thread.
-- `harvest(Block)` handles both TALL halves, resets the lower stalk, replants PICK crops, spawns the
-  returned drops at the harvested block, and returns a `HarvestResult` whose `drops()` are
-  caller-owned copies. `harvestPreview(Block)` / `harvest(Block, false)` return copies without
-  spawning. CE event-function drops are captured as well as the block loot table.
+- `harvest(Block)` handles both TALL halves, resets the lower stalk, and replants PICK crops at age 0
+  if the target still accepts the configured plant after CE callbacks. It spawns the drops at the
+  harvested block and returns caller-owned copies in `HarvestResult.drops()`.
+  `harvest(block, false)` **still harvests the crop**, leaving delivery of the
+  returned items to the caller. Both modes include captured CE break-function drops and still
+  award configured CE experience after confirmed removal.
+- `harvestPreview(block)` leaves the plant intact, skips break functions and suppresses CE item and
+  experience drops. A successful preview reports a mature target and samples its loot table.
+  Never grant preview items. Random rolls can differ on harvest, and crops that use only break
+  functions can return an empty sample.
 - `canPlant(Block, ItemStack)` / `canPlant(Block, String)` validate the current soil/water requirement
   without placing or consuming anything.
 - `plant(Block, ItemStack)` validates soil/water, places the configured plant block at age 0, and

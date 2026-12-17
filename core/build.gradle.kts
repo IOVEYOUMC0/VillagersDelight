@@ -118,6 +118,14 @@ val checkApi = tasks.register<JavaExec>("checkApi") {
     enableAssertions = true
 }
 
+val checkCropRegistryReload = tasks.register<JavaExec>("checkCropRegistryReload") {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.huidu.villagersdelight.core.CropRegistryReloadCheck")
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
+    enableAssertions = true
+}
+
 tasks.check {
-    dependsOn(checkFoodRules, checkCraftMirror, checkBehaviorWithdraw, checkServerCompatibility, checkApi)
+    dependsOn(checkFoodRules, checkCraftMirror, checkBehaviorWithdraw, checkServerCompatibility, checkApi, checkCropRegistryReload)
 }

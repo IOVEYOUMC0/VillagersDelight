@@ -4,7 +4,6 @@ import com.mojang.brigadier.Command;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.tree.LiteralCommandNode;
-import net.momirealms.craftengine.bukkit.api.CraftEngineBlocks;
 import net.momirealms.craftengine.bukkit.api.CraftEngineItems;
 import net.momirealms.craftengine.bukkit.api.event.CraftEngineReloadEvent;
 import net.momirealms.craftengine.core.util.Key;
@@ -45,11 +44,10 @@ import java.util.logging.Level;
 
 public final class VillagersDelightPlugin extends JavaPlugin {
 
-    private static VillagersDelightPlugin instance;
+    private static volatile VillagersDelightPlugin instance;
 
     @Nullable
     private VillagerAiInjector aiInjector;
-    private VillagersDelightConfig config;
     private final VillagersDelightLanguage language = new VillagersDelightLanguage(this);
     // Native menus edit live inventories; sessions only guard ownership and concurrent viewers.
     private final Map<Inventory, BackpackSession> openBackpackViews = new ConcurrentHashMap<>();
@@ -73,8 +71,10 @@ public final class VillagersDelightPlugin extends JavaPlugin {
             Material.BEETROOT, Material.BEETROOT_SEEDS,
             Material.CARROT, Material.POTATO);
 
+    @Nullable
     public VillagersDelightConfig config() {
-        return this.config;
+        CropRegistry registry = CropRegistry.instance();
+        return registry == null ? null : registry.config();
     }
 
     public static boolean isPickupAllowed(ItemStack stack) {
@@ -82,7 +82,8 @@ public final class VillagersDelightPlugin extends JavaPlugin {
         if (plugin == null) return true;
         // New (custom-id pickup) mode: the datapack tag is left untouched, so vanilla items keep their
         // native pickup rules while a CE item is collectable only when its id is configured.
-        boolean datapackTag = plugin.config == null || plugin.config.pickupUseDatapackTag();
+        VillagersDelightConfig cfg = plugin.config();
+        boolean datapackTag = cfg == null || cfg.pickupUseDatapackTag();
         Key customId = CeItemAccess.customItemId(stack);
         String id = customId != null ? customId.toString() : stack.getType().getKey().toString();
         if (customId != null) {
@@ -111,13 +112,15 @@ public final class VillagersDelightPlugin extends JavaPlugin {
 
     public static boolean customCropsEnabled() {
         VillagersDelightPlugin plugin = instance;
-        return plugin != null && plugin.config != null && plugin.config.customCropsEnabled();
+        VillagersDelightConfig cfg = plugin == null ? null : plugin.config();
+        return cfg != null && cfg.customCropsEnabled();
     }
 
     // Debug log helper; prints only when config.yml debug: true.
     public static void debug(String message) {
         VillagersDelightPlugin plugin = instance;
-        if (plugin != null && plugin.config != null && plugin.config.debug()) {
+        VillagersDelightConfig cfg = plugin == null ? null : plugin.config();
+        if (cfg != null && cfg.debug()) {
             plugin.getLogger().info("[VD-debug] " + message);
         }
     }
@@ -222,7 +225,6 @@ public final class VillagersDelightPlugin extends JavaPlugin {
                 if (!reloadFromConfig() && !configNotReady) {
                     getServer().getPluginManager().disablePlugin(this);
                 }
-                scheduleConfigRetryIfNeeded();
                 return;
             } catch (ReflectiveOperationException | RuntimeException | LinkageError t) {
                 // Log the whole stack: a failure inside a static initializer surfaces as a bare
@@ -233,19 +235,23 @@ public final class VillagersDelightPlugin extends JavaPlugin {
             }
         }
         getLogger().warning("No compatible NMS villager AI layer found; villagers keep vanilla behavior.");
-        scheduleConfigRetryIfNeeded();
     }
 
-    @Override
-    public void onDisable() {
+    private void cancelConfigRetry() {
         ScheduledTask retry = this.configRetryTask;
         this.configRetryTask = null;
         this.configRetryAttempts = 0;
         if (retry != null) {
             retry.cancel();
         }
-        // Drop the reflected CustomCrops bridge so a reloaded plugin rebuilds it instead of reusing handles
-        // that belong to the old class loader.
+    }
+
+    @Override
+    public void onDisable() {
+        synchronized (this) {
+            cancelConfigRetry();
+            this.configNotReady = false;
+        }
         com.huidu.villagersdelight.core.CustomCropsCompat.invalidate();
         if (this.aiInjector != null) {
             this.aiInjector.shutdown();
@@ -446,42 +452,35 @@ public final class VillagersDelightPlugin extends JavaPlugin {
         }
     }
 
-    boolean reloadFromConfig() {
-        reloadConfig();
-        VillagersDelightConfig previous = this.config;
+    synchronized boolean reloadFromConfig() {
+        if (!isEnabled()) return false;
+        cancelConfigRetry();
+        return tryReloadConfig();
+    }
+
+    private boolean tryReloadConfig() {
         this.configNotReady = false;
+        VillagersDelightConfig cfg;
+        CropRegistry registry;
         try {
-            this.config = VillagersDelightConfig.load(getConfig());
+            reloadConfig();
+            cfg = VillagersDelightConfig.load(getConfig());
+            registry = CropRegistry.reload(cfg);
         } catch (VillagersDelightConfig.CraftEngineNotReadyException e) {
             this.configNotReady = true;
-            if (previous != null) {
-                this.config = previous;
-            }
+            scheduleConfigRetryIfNeeded();
             return false;
         } catch (RuntimeException e) {
-            if (previous != null) {
-                this.config = previous;
-            }
             getLogger().warning(language.get("messages.config_invalid", "error", e.getMessage()));
             return false;
         }
         language.reload();
-        CropRegistry.reload(this);
-        CropRegistry registry = CropRegistry.instance();
-        // CraftEngine resolves block definitions lazily and silently skips ids it has not loaded yet. A
-        // registry built before its content arrived stays crops=0 for the whole session otherwise, so treat
-        // "configured crops but nothing resolved and CE blocks still empty" as not ready and retry.
-        if (!this.config.crops().isEmpty() && (registry == null || registry.cropCount() == 0)
-                && CraftEngineBlocks.loadedBlocks().isEmpty()) {
-            this.configNotReady = true;
-            return false;
-        }
         // The data pack only widens what villagers MAY pick up; the wanted-item sensor that narrows it
         // back down to the configured seeds lives in the NMS layer. Writing the pack without that layer
         // makes every villager on the server start hoarding the raw base materials of CE seed items.
         // In custom-id pickup mode the NMS layer handles CE items itself, so the data pack is skipped.
         if (this.aiInjector != null) {
-            boolean customIdPickup = !this.config.pickupUseDatapackTag()
+            boolean customIdPickup = !cfg.pickupUseDatapackTag()
                     && this.aiInjector.supportsCustomIdPickup();
             this.aiInjector.setCustomIdPickup(customIdPickup);
             if (customIdPickup) {
@@ -496,54 +495,42 @@ public final class VillagersDelightPlugin extends JavaPlugin {
                             + " custom-id mode applies.");
                 }
             } else {
-                PickupEnabler.apply(this, this.config);
+                PickupEnabler.apply(this, cfg);
             }
         } else {
             getLogger().info("NMS layer not installed; skipping the villager pickup data pack.");
         }
-        augmentFarmerPickup(registry, this.config);
-        configureCompost(this.config);
+        augmentFarmerPickup(registry, cfg);
+        configureCompost(cfg);
         if (this.aiInjector != null) {
-            this.aiInjector.configureBehavior(this.config.behaviorSettings());
+            this.aiInjector.configureBehavior(cfg.behaviorSettings());
         }
         getLogger().info(language.get("messages.config_loaded",
-                "crops", registry == null ? 0 : registry.cropCount(),
-                "harvest_drops", this.config.harvestDrops().size(),
-                "pickup_foods", this.config.pickupFoods().size(),
-                "compost_items", this.config.compostItems().size()));
+                "crops", registry.cropCount(),
+                "harvest_drops", cfg.harvestDrops().size(),
+                "pickup_foods", cfg.pickupFoods().size(),
+                "compost_items", cfg.compostItems().size()));
         return true;
     }
 
     private void scheduleConfigRetryIfNeeded() {
         // 40 × 10 ticks ≈ 20s: CraftEngine's async content load takes about 12s on a slow start, and a
         // shorter window leaves the session at 0 crops until the operator runs /vd reload.
-        if (!this.configNotReady || !isEnabled() || this.configRetryAttempts >= 40) {
-            if (!this.configNotReady) {
-                this.configRetryAttempts = 0;
-            }
-            if (this.configNotReady) {
-                getLogger().warning("CraftEngine custom items are still unavailable after startup retries; "
-                        + "VillagersDelight kept the previous configuration. Run /vd reload once CE has loaded.");
-            }
-            return;
-        }
-        if (this.configRetryTask != null && !this.configRetryTask.isCancelled()) {
-            return;
-        }
-        if (!isEnabled()) {
+        if (!isEnabled()) return;
+        if (this.configRetryAttempts >= 40) {
+            getLogger().warning("CraftEngine content is still unavailable after retries. "
+                    + "VillagersDelight kept the previous configuration. Run /vd reload once CE has loaded.");
             return;
         }
         this.configRetryAttempts++;
         this.configRetryTask = Bukkit.getGlobalRegionScheduler().runDelayed(this, task -> {
-            this.configRetryTask = null;
-            if (!isEnabled() || task.isCancelled()) {
-                return;
-            }
-            if (reloadFromConfig()) {
-                this.configRetryAttempts = 0;
-                getLogger().info("VillagersDelight configuration loaded after CraftEngine became ready.");
-            } else {
-                scheduleConfigRetryIfNeeded();
+            synchronized (VillagersDelightPlugin.this) {
+                if (task != this.configRetryTask || !isEnabled() || task.isCancelled()) return;
+                this.configRetryTask = null;
+                if (tryReloadConfig()) {
+                    this.configRetryAttempts = 0;
+                    getLogger().info("VillagersDelight configuration loaded after CraftEngine became ready.");
+                }
             }
         }, 10L);
     }
@@ -699,7 +686,6 @@ public final class VillagersDelightPlugin extends JavaPlugin {
         @EventHandler
         public void onCraftEngineReload(CraftEngineReloadEvent event) {
             reloadFromConfig();
-            scheduleConfigRetryIfNeeded();
         }
     }
 }

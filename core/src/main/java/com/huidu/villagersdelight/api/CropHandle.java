@@ -47,6 +47,7 @@ public final class CropHandle {
         return VillagersDelightApi.get().harvest(block);
     }
 
+    /** Read-only loot sample. No break functions run. */
     public HarvestResult harvestPreview(Block block) {
         return VillagersDelightApi.get().harvestPreview(block);
     }
