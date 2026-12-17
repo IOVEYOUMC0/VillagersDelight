@@ -1,49 +1,49 @@
-package com.huidu.villagersdelight.impl215;
+package com.huidu.villagersdelight.nms;
 
-import com.huidu.villagersdelight.impl215.common.VillagerAiSettings;
-import com.huidu.villagersdelight.impl215.common.VillagerBackpack;
-import net.kyori.adventure.text.Component;
-import org.bukkit.craftbukkit.entity.CraftPlayer;
-import java.util.function.BooleanSupplier;
-import com.huidu.villagersdelight.impl215.common.VillagerCollectWantedItem;
-import com.huidu.villagersdelight.impl215.common.VillagerItems;
-import com.huidu.villagersdelight.impl215.common.VillagerUseBonemeal;
-import com.huidu.villagersdelight.impl215.common.VillagerWantedItemSensor;
-import com.huidu.villagersdelight.impl215.common.VillagerWorkAtComposter;
+import com.huidu.villagersdelight.common.NmsCompat;
+import com.huidu.villagersdelight.common.VillagerAiSettings;
+import com.huidu.villagersdelight.common.VillagerBackpack;
+import com.huidu.villagersdelight.common.VillagerCollectWantedItem;
+import com.huidu.villagersdelight.common.VillagerItems;
+import com.huidu.villagersdelight.common.VillagerUseBonemeal;
+import com.huidu.villagersdelight.common.VillagerWantedItemSensor;
+import com.huidu.villagersdelight.common.VillagerWorkAtComposter;
+import com.huidu.villagersdelight.core.CeItemAccess;
 import com.huidu.villagersdelight.core.VillagerAiInjector;
 import com.huidu.villagersdelight.core.VillagerFoodRules;
 import com.huidu.villagersdelight.core.VillagersDelightConfig;
 import com.huidu.villagersdelight.core.VillagersDelightPlugin;
-import com.huidu.villagersdelight.core.CeItemAccess;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
+import net.kyori.adventure.text.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.ai.Brain;
+import net.minecraft.world.entity.ai.behavior.Behavior;
 import net.minecraft.world.entity.ai.behavior.BehaviorControl;
 import net.minecraft.world.entity.ai.behavior.GateBehavior;
 import net.minecraft.world.entity.ai.behavior.HarvestFarmland;
-import net.minecraft.world.entity.ai.behavior.TradeWithVillager;
 import net.minecraft.world.entity.ai.behavior.ShufflingList;
-import net.minecraft.world.entity.ai.sensing.SensorType;
-import net.minecraft.world.entity.schedule.Activity;
-import net.minecraft.world.entity.npc.Villager;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.SimpleContainer;
-import net.minecraft.world.entity.ai.behavior.Behavior;
-import net.minecraft.world.entity.ai.behavior.WorkAtComposter;
+import net.minecraft.world.entity.ai.behavior.TradeWithVillager;
 import net.minecraft.world.entity.ai.behavior.UseBonemeal;
+import net.minecraft.world.entity.ai.behavior.WorkAtComposter;
+import net.minecraft.world.entity.ai.sensing.SensorType;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.entity.schedule.Activity;
 import net.minecraft.world.item.ItemStack;
 import org.bukkit.Bukkit;
+import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.craftbukkit.entity.CraftVillager;
+import org.bukkit.craftbukkit.inventory.CraftItemStack;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
-import org.bukkit.inventory.Inventory;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.event.entity.VillagerCareerChangeEvent;
 import org.bukkit.event.world.EntitiesLoadEvent;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.plugin.java.JavaPlugin;
-import org.bukkit.craftbukkit.inventory.CraftItemStack;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -54,6 +54,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 
 // Replaces the vanilla HarvestFarmland behavior in farmer-villager brains with
 // VillagerFarmBehavior. Replacement happens on spawn (covers cured zombie villagers too)
@@ -167,13 +168,17 @@ public final class NmsVillagerAi implements VillagerAiInjector, Listener {
         int unreachable = 0;
         for (org.bukkit.entity.Villager villager : List.copyOf(injectedVillagers.values())) {
             try {
-                if (!villager.isValid()) {
-                    continue;
-                }
                 if (Bukkit.isOwnedByCurrentRegion(villager)) {
+                    if (!villager.isValid()) {
+                        continue;
+                    }
                     removeInjectedFrom(villager);
                 } else if (this.plugin.isEnabled()) {
-                    villager.getScheduler().run(this.plugin, task -> removeInjectedFrom(villager), null);
+                    villager.getScheduler().run(this.plugin, task -> {
+                        if (villager.isValid()) {
+                            removeInjectedFrom(villager);
+                        }
+                    }, null);
                 } else {
                     unreachable++;
                 }
@@ -369,7 +374,7 @@ public final class NmsVillagerAi implements VillagerAiInjector, Listener {
     @SuppressWarnings("unchecked")
     private void addCollectIfMissing(org.bukkit.entity.Villager villager, Class<?> behaviorType) {
         try {
-            if (!CUSTOM_ID_PICKUP) {
+            if (!this.installed || this.plugin == null || !this.plugin.isEnabled() || !CUSTOM_ID_PICKUP) {
                 return;
             }
             Villager handle = ((CraftVillager) villager).getHandle();
@@ -515,9 +520,6 @@ public final class NmsVillagerAi implements VillagerAiInjector, Listener {
         }
     }
 
-    // A villager only becomes a farmer after claiming a workstation, which happens after spawn when
-    // the profession is still NONE. Inject right away on the profession change instead of waiting
-    // when the profession changes.
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onCareerChange(VillagerCareerChangeEvent event) {
         scheduleReplaceAfterCareerChange(event.getEntity());
@@ -539,8 +541,15 @@ public final class NmsVillagerAi implements VillagerAiInjector, Listener {
 
     @SuppressWarnings("unchecked")
     private void replace(org.bukkit.entity.Villager bukkitVillager) {
+        if (!this.installed || this.plugin == null || !this.plugin.isEnabled()) {
+            return;
+        }
         if (!Bukkit.isOwnedByCurrentRegion(bukkitVillager)) {
-            bukkitVillager.getScheduler().run(this.plugin, task -> replace(bukkitVillager), null);
+            bukkitVillager.getScheduler().run(this.plugin, task -> {
+                if (this.installed && this.plugin.isEnabled()) {
+                    replace(bukkitVillager);
+                }
+            }, null);
             return;
         }
         try {
@@ -695,9 +704,11 @@ public final class NmsVillagerAi implements VillagerAiInjector, Listener {
 
         private static String configuredFoodId(ItemStack stack) {
             if (stack.isEmpty()) return null;
-            var bukkit = CraftItemStack.asCraftMirror(stack);
+            var bukkit = VillagerItems.bukkitStack(stack);
             var custom = CeItemAccess.customItemId(bukkit);
-            if (custom == null && Villager.FOOD_POINTS.containsKey(stack.getItem())) return null;
+            // Vanilla villager food is not the addon's to feed: 26.3 reports it through the VILLAGER_FOOD
+            // component instead of the Villager.FOOD_POINTS table this check used to read.
+            if (custom == null && NmsCompat.vanillaVillagerFood(stack) != null) return null;
             String id = custom != null ? custom.toString() : bukkit.getType().getKey().toString();
             return VillagerAiSettings.FOOD_RULES.value(id) > 0 ? id : null;
         }

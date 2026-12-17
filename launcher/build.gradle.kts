@@ -78,11 +78,9 @@ tasks.shadowJar {
             // (BlockState.is changed between 26.x and the 1.21.5-1.21.11 line) do not exist on the
             // other servers, which surfaces as NoSuchMethodError per villager at runtime.
             listOf("impl263", "impl26", "impl1211", "impl215").forEach { layer ->
-                check(zip.getEntry("com/huidu/villagersdelight/$layer/common/VillagerWorkAtComposter.class")
-                    != null
-                ) {
-                    "Merged jar has no $layer copy of the shared NMS behaviour classes; the merge " +
-                        "collapsed them and that layer would run another version's bytecode."
+                for (name in listOf("NmsVillagerAi", "VillagerFarmBehavior", "common/VillagerWorkAtComposter")) {
+                    val path = "com/huidu/villagersdelight/$layer/$name.class"
+                    check(zip.getEntry(path) != null) { "Missing version-specific class $path in the merged jar" }
                 }
             }
         }

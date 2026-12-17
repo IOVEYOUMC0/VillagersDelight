@@ -92,7 +92,7 @@ val checkCraftMirror = tasks.register<JavaExec>("checkCraftMirror") {
 
 // The NMS layers withdraw exactly the behaviour classes and sensors they injected, and they record them while
 // they inject: the shared behaviour sources are relocated into a layer-specific package, so a withdrawal that
-// rebuilds the class names misses most of them. The check reads the three layer sources, so it does not depend
+// rebuilds the class names misses most of them. The check reads the shared injector source, so it does not depend
 // on any one layer's classpath.
 val checkBehaviorWithdraw = tasks.register<JavaExec>("checkBehaviorWithdraw") {
     dependsOn(tasks.testClasses)

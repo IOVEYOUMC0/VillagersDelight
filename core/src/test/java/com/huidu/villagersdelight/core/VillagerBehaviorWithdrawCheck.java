@@ -17,13 +17,11 @@ import java.util.List;
  * the sensors it replaces while it installs them, and withdrawal has to walk those records.
  *
  * Every install site is checked on its own, so dropping a single registration fails here rather than only
- * shrinking the withdrawal by one behaviour. The three NMS layers keep separate copies of the injector, so all
- * three sources are checked; they are read as text instead of being loaded, because one source is compiled into
- * three different packages and no single classpath carries them.
+ * shrinking the withdrawal by one behaviour. The injector is compiled from one source for all four
+ * layers. The launcher checks each generated class in the merged jar.
  */
 public final class VillagerBehaviorWithdrawCheck {
 
-    private static final String[] LAYERS = {"nms-1.21.5", "nms-1211", "nms-26"};
     private static final String SOURCE = "src/main/java/com/huidu/villagersdelight/nms/NmsVillagerAi.java";
 
     private static final String REPLACE = "private void replace(org.bukkit.entity.Villager bukkitVillager)";
@@ -46,9 +44,7 @@ public final class VillagerBehaviorWithdrawCheck {
                 targets.add(Path.of(argument));
             }
         } else {
-            for (String layer : LAYERS) {
-                targets.add(locate(layer));
-            }
+            targets.add(locate("nms-common"));
         }
         for (Path target : targets) {
             check(target);

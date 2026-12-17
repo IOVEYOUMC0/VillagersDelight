@@ -33,10 +33,10 @@ bread, carrots, potatoes and beetroot still use Minecraft's own consumption logi
 - `nms-263/` — paperweight build for MC 26.3 stable, produces the final plugin jar.
 - `launcher/` — merges core and all versioned implementations into one universal plugin jar.
 
-The shared NMS behaviour sources (`nms-common/`) are compiled into a layer-specific package
-(`impl215.common`, `impl1211.common`, `impl26.common`, `impl263.common`). One merged jar carries all
-four layers, so a single shared copy of those classes could only ever match one dev bundle: 26.x
-widened `BlockState.is`/`ItemStack.is` to `Object`, which does not exist on 1.21.5/1.21.11.
+The four builds take `NmsVillagerAi`, `VillagerFarmBehavior` and their shared helpers from
+`nms-common/`. Each build maps source names for its dev bundle and compiles into its own package
+(`impl215`, `impl1211`, `impl26` or `impl263`). Keep the compiled copies separate. The 26.x
+`BlockState.is` and `ItemStack.is` calls can use an Object parameter absent on 1.21.x.
 
 Install either the universal launcher jar or exactly one versioned jar matching the server version.
 
@@ -97,6 +97,11 @@ api jar is needed when another plugin wants a small compile-only dependency.
 
 ## Compatibility verification
 
+The [harvest and reload checks](docs/verification-harvest-reload-2026-12-16.md) cover the shared
+NMS sources, read-only previews, confirmed removals and crop registry publication. When CraftEngine
+is loading, VD keeps the last configuration and crop index together while retrying for up to 40
+attempts, ten ticks apart. Once CE is ready, uninstalled optional crops are skipped.
+
 The [code-path verification](docs/verification-code-paths-2026-10-12.md) also covers crop-rule
 reloads with unchanged inventory and one bonemeal attempt per work cycle.
 
@@ -118,7 +123,7 @@ compatibility guarantee.
 | 1.21.9 / 1.21.10 | `nms-1.21.5` selected | Compiled the layer against both Paper dev bundles. Both use `npc.Villager` and `level.GameRules` | No per-patch live run |
 | 1.21.11 | `nms-1211` | Matching Paper build passed, layer-specific shared classes bundled | No live run in this check |
 | 26.1.2 | `nms-26` | Matching Paper build and three native inventory/behavior tests passed | No new live run on this patch |
-| 26.2 | `nms-26` | Purpur 26.2-2622 passed 17 native menu/farming/pickup and 28 separate compost assertions; prior Folia startup passed | Client interaction, natural full-day schedules and live Folia cross-region tests pending |
+| 26.2 | `nms-26` | Paper 26.2-121 and Folia 26.2-7 passed harvest and reload probes. Earlier Purpur 26.2-2622 checks covered 17 menu/farming/pickup and 28 compost assertions | Client interaction, natural full-day schedules and live Folia cross-region tests pending |
 | 26.3 | `nms-263` | Matching 26.3 stable dev bundle build and native inventory/behavior tests passed | No live server run in this check; compatible CE required |
 
 The backpack's first eight slots are the villager's live inventory; closing does not write a snapshot
