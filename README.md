@@ -45,7 +45,7 @@ Install either the universal launcher jar or exactly one versioned jar matching 
 `core` also produces an api-only artifact:
 
 ```text
-core/build/libs/villagersdelight-core-0.1.1-api.jar
+core/build/libs/villagersdelight-core-<version>-api.jar
 ```
 
 Other Paper plugins can compile against it (`compileOnly`) and read the configured crops without
@@ -96,6 +96,12 @@ The universal launcher and each versioned `nms-*` jar still bundle the API class
 api jar is needed when another plugin wants a small compile-only dependency.
 
 ## Compatibility verification
+
+When FarmersDelight provides the optional `gameplay-stats` API and collection is enabled,
+`villagersdelight:crops_harvested` counts completed villager harvests server-wide. Each harvested
+crop counts once, regardless of the number of items dropped. This covers configured CraftEngine
+crops, vanilla crops and CustomCrops block stages cleared to air. API previews, external harvest
+calls and planting do not increment the counter. VD runs independently without FarmersDelight.
 
 The [harvest and reload checks](docs/verification-harvest-reload-2026-12-16.md) cover the shared
 NMS sources, read-only previews, confirmed removals and crop registry publication. When CraftEngine
@@ -153,6 +159,8 @@ through a disabled plugin scheduler. Third-party AI combinations still require t
 
 ## Build
 
+All six projects read the same [gradle/version.properties](gradle/version.properties). FarmersDelight is optional. The launcher is the installable jar.
+
 Each module is an independent Gradle project (paperweight versions are bound to the MC version,
 so they cannot share one build). Set `JAVA_HOME` to JDK 21 for `core`, both 1.21.x layers and
 `launcher`. Use JDK 25 for the two 26.x layers, then switch back to JDK 21 before packaging.
@@ -172,10 +180,10 @@ CraftEngine is compiled against the official Maven 26.9.1 artifacts. Current CE 
 in 26.8.2, 26.9, 26.9.1, 26.9.2 and all three local 26.10 snapshots; this does not verify Minecraft NMS
 compatibility. Pass `-PceVersion=<version>` to change the compile dependency.
 
-Versioned output: `nms-*/build/libs/villagersdelight-0.1.1-<mc>.jar`.
+Versioned output: `nms-*/build/libs/villagersdelight-<version>-<mc>.jar`.
 
 Universal output: build `core` and all four NMS modules first, then run `launcher/gradlew shadowJar`.
-The merged jar is `launcher/build/libs/villagersdelight-0.1.1.jar`.
+The merged jar is `launcher/build/libs/villagersdelight-<version>.jar`.
 Prebuilt universal jars are available from [GitHub Releases](https://github.com/IOVEYOUMC0/VillagersDelight/releases).
 
 ## Credits

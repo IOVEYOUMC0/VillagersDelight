@@ -6,7 +6,7 @@ name: CI
 # Every module is therefore built with its own wrapper, after the modules it consumes, because launcher merges
 # their build/libs jars into the shaded plugin jar.
 #
-# Core runs six JavaExec checks. Both 26.x layers also run JUnit tests.
+# Core runs eight JavaExec checks. Both 26.x layers also run JUnit tests.
 
 on:
   push:
@@ -32,7 +32,7 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace build
-          ./gradlew --no-daemon checkFoodRules checkCraftMirror checkBehaviorWithdraw checkServerCompatibility checkApi checkCropRegistryReload
+          ./gradlew --no-daemon checkFoodRules checkCraftMirror checkBehaviorWithdraw checkServerCompatibility checkApi checkCropRegistryReload checkCommandFeedback checkHarvestStatistics
 
       - name: NMS 1.21.9 and 1.21.10 compatibility compiles
         working-directory: nms-1.21.5
@@ -81,6 +81,15 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace build
+
+      - name: Verify merged version and build metadata
+        run: |
+          version=$(sed -n 's/^version=//p' gradle/version.properties)
+          jar="launcher/build/libs/villagersdelight-$version.jar"
+          unzip -p "$jar" META-INF/MANIFEST.MF | tr -d '\r' | grep -Fx "Implementation-Version: $version"
+          unzip -p "$jar" META-INF/MANIFEST.MF | tr -d '\r' | grep -Fx "Build-Number: $GITHUB_RUN_NUMBER"
+          unzip -p "$jar" META-INF/MANIFEST.MF | tr -d '\r' | grep -Fx "Git-Commit: $(git rev-parse HEAD | cut -c1-8)"
+          unzip -p "$jar" paper-plugin.yml | tr -d '\r' | grep -Fx "version: '$version'"
 
       - name: Upload shaded jar
         uses: actions/upload-artifact@v4

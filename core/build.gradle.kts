@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "com.huidu.villagersdelight"
-version = "0.1.1"
+apply(from = "../gradle/plugin-version.gradle.kts")
 
 repositories {
     mavenCentral()
@@ -118,6 +118,14 @@ val checkApi = tasks.register<JavaExec>("checkApi") {
     enableAssertions = true
 }
 
+val checkCommandFeedback = tasks.register<JavaExec>("checkCommandFeedback") {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.huidu.villagersdelight.core.CommandFeedbackCheck")
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
+    enableAssertions = true
+}
+
 val checkCropRegistryReload = tasks.register<JavaExec>("checkCropRegistryReload") {
     dependsOn(tasks.testClasses)
     classpath = sourceSets.test.get().runtimeClasspath
@@ -126,6 +134,15 @@ val checkCropRegistryReload = tasks.register<JavaExec>("checkCropRegistryReload"
     enableAssertions = true
 }
 
+val checkHarvestStatistics = tasks.register<JavaExec>("checkHarvestStatistics") {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.huidu.villagersdelight.core.HarvestStatisticsCheck")
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
+    enableAssertions = true
+}
+
 tasks.check {
-    dependsOn(checkFoodRules, checkCraftMirror, checkBehaviorWithdraw, checkServerCompatibility, checkApi, checkCropRegistryReload)
+    dependsOn(checkFoodRules, checkCraftMirror, checkBehaviorWithdraw, checkServerCompatibility, checkApi,
+        checkCropRegistryReload, checkCommandFeedback, checkHarvestStatistics)
 }

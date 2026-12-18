@@ -68,8 +68,6 @@ public final class PluginManagerGuard implements Listener {
     }
 
     private void sendRefusal(CommandSender sender) {
-        sender.sendMessage("§cVillagersDelight refuses a live plugin-manager reload: its behaviour/sensor "
-                + "injection cannot be withdrawn, and a re-enable would install a second copy. Use "
-                + "/vd reload for config changes, or /stop and start the server.");
+        VillagersDelightPlugin.refuseLiveReload(sender);
     }
 }

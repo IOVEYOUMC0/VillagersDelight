@@ -9,6 +9,7 @@ import com.huidu.villagersdelight.core.CeItemAccess;
 import com.huidu.villagersdelight.core.CropRegistry;
 import com.huidu.villagersdelight.core.CustomCropsCompat;
 import com.huidu.villagersdelight.core.FDCrop;
+import com.huidu.villagersdelight.core.HarvestStatistics;
 import com.huidu.villagersdelight.core.SeedSlotSignature;
 import com.huidu.villagersdelight.core.VillagersDelightPlugin;
 import net.minecraft.core.BlockPos;
@@ -249,17 +250,29 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
                     if (CraftEventFactory.callEntityChangeBlockEvent(villager, this.aboveFarmlandPos, state)) {
                         harvested = this.harvestFdCrop(level, this.aboveFarmlandPos, fdCrop, ceState);
                         if (harvested) {
+                            if (HarvestStatistics.connected() && (fdCrop.harvestMode() != FDCrop.HarvestMode.PICK
+                                    || pickedPlantRemains(level, this.aboveFarmlandPos, fdCrop))) {
+                                HarvestStatistics.record();
+                            }
                             VillagersDelightPlugin.debug("harvest: " + fdCrop.blockId() + " at " + this.aboveFarmlandPos);
                         }
                     }
                 } else if (customCrop != null && customCrop.mature()) {
                     if (CraftEventFactory.callEntityChangeBlockEvent(villager, this.aboveFarmlandPos, state)) {
+                        boolean count = HarvestStatistics.connected() && !state.isAir()
+                                && level.getBlockState(this.aboveFarmlandPos) == state;
                         harvested = CustomCropsCompat.harvest(new Location(level.getWorld(),
                                 this.aboveFarmlandPos.getX(), this.aboveFarmlandPos.getY(), this.aboveFarmlandPos.getZ()));
+                        // A missing CustomCrops state can also mean its API failed. Verify the block is gone.
+                        if (count && harvested && level.getBlockState(this.aboveFarmlandPos).isAir()) {
+                            HarvestStatistics.record();
+                        }
                     }
                 } else if (block instanceof CropBlock crop && crop.isMaxAge(state)) {
                     if (CraftEventFactory.callEntityChangeBlockEvent(villager, this.aboveFarmlandPos, state.getFluidState().createLegacyBlock())) {
-                        level.destroyBlock(this.aboveFarmlandPos, true, villager);
+                        boolean count = HarvestStatistics.connected() && level.getBlockState(this.aboveFarmlandPos) == state;
+                        boolean removed = level.destroyBlock(this.aboveFarmlandPos, true, villager);
+                        if (count && removed) HarvestStatistics.record();
                         harvested = true;
                     }
                 }
@@ -319,6 +332,15 @@ public final class VillagerFarmBehavior extends HarvestFarmland {
                     new WalkTarget(new BlockPosTracker(this.standableWalkTarget(level, this.aboveFarmlandPos, villager)), 0.5F, 1));
             villager.getBrain().setMemory(MemoryModuleType.LOOK_TARGET, new BlockPosTracker(this.aboveFarmlandPos));
         }
+    }
+
+    // A CE right-click callback can replace a mature plant with an unrelated block that also
+    // reads as age zero. Count only the original crop or its configured young plant.
+    private static boolean pickedPlantRemains(ServerLevel level, BlockPos pos, FDCrop crop) {
+        ImmutableBlockState after = VillagerBlockAccess.ceStateAt(level, pos);
+        if (after == null || after.isEmpty()) return false;
+        Key id = after.owner().value().id();
+        return crop.blockId().equals(id) || crop.plantBlock().equals(id);
     }
 
     private boolean harvestFdCrop(ServerLevel level, BlockPos pos, FDCrop crop, ImmutableBlockState expected) {

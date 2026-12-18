@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "com.huidu.villagersdelight"
-version = "0.1.1"
+apply(from = "../gradle/plugin-version.gradle.kts")
 
 repositories {
     mavenCentral()

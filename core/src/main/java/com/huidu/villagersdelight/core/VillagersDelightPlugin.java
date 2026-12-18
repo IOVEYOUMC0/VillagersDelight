@@ -2,8 +2,8 @@ package com.huidu.villagersdelight.core;
 
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.context.CommandContext;
-import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.tree.LiteralCommandNode;
+import net.kyori.adventure.text.Component;
 import net.momirealms.craftengine.bukkit.api.CraftEngineItems;
 import net.momirealms.craftengine.bukkit.api.event.CraftEngineReloadEvent;
 import net.momirealms.craftengine.core.util.Key;
@@ -20,6 +20,7 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.Listener;
+import org.bukkit.event.server.PluginDisableEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -49,6 +50,7 @@ public final class VillagersDelightPlugin extends JavaPlugin {
     @Nullable
     private VillagerAiInjector aiInjector;
     private final VillagersDelightLanguage language = new VillagersDelightLanguage(this);
+
     // Native menus edit live inventories; sessions only guard ownership and concurrent viewers.
     private final Map<Inventory, BackpackSession> openBackpackViews = new ConcurrentHashMap<>();
     private final Set<UUID> openBackpackVillagers = ConcurrentHashMap.newKeySet();
@@ -75,6 +77,15 @@ public final class VillagersDelightPlugin extends JavaPlugin {
     public VillagersDelightConfig config() {
         CropRegistry registry = CropRegistry.instance();
         return registry == null ? null : registry.config();
+    }
+
+    String pickupMessage(String key, Object... args) {
+        return language.get(key, args);
+    }
+
+    static void refuseLiveReload(CommandSender sender) {
+        VillagersDelightPlugin plugin = instance;
+        if (plugin != null) plugin.language.send(sender, "messages.live_reload_refused");
     }
 
     public static boolean isPickupAllowed(ItemStack stack) {
@@ -224,6 +235,8 @@ public final class VillagersDelightPlugin extends JavaPlugin {
                 // Apply NMS-backed configuration after the injector is installed.
                 if (!reloadFromConfig() && !configNotReady) {
                     getServer().getPluginManager().disablePlugin(this);
+                } else {
+                    HarvestStatistics.bind(this, getServer().getPluginManager().getPlugin("FarmersDelight"));
                 }
                 return;
             } catch (ReflectiveOperationException | RuntimeException | LinkageError t) {
@@ -248,6 +261,7 @@ public final class VillagersDelightPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        HarvestStatistics.unbind();
         synchronized (this) {
             cancelConfigRetry();
             this.configNotReady = false;
@@ -273,67 +287,111 @@ public final class VillagersDelightPlugin extends JavaPlugin {
         instance = null;
     }
 
-    private static final String PERM_RELOAD = "villagersdelight.reload";
     private static final double LOOK_RANGE = 8.0;
     private static final double LOOK_DOT = 0.92;
 
-    private static final String PERM_INVENTORY = "villagersdelight.inventory";
     // Keep the backpack target as a plain UUID argument. Entity selectors and player-name completion
     // are intentionally excluded; the command accepts an entity id copied from debug output.
     private void registerCommands() {
-        getLifecycleManager().registerEventHandler(
-                LifecycleEvents.COMMANDS, event -> {
-                    LiteralCommandNode<CommandSourceStack> root =
-                            Commands.literal("villagersdelight")
-                                    .executes(ctx -> {
-                                        ctx.getSource().getSender().sendMessage(language.component("messages.usage"));
-                                        return Command.SINGLE_SUCCESS;
+        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
+            LiteralCommandNode<CommandSourceStack> root = Commands.literal("villagersdelight")
+                    .executes(ctx -> showHelp(ctx.getSource().getSender()))
+                    .then(Commands.literal("help").executes(ctx -> showHelp(ctx.getSource().getSender())))
+                    .then(Commands.literal("reload")
+                            .requires(source -> source.getSender().hasPermission(CommandFeedback.RELOAD))
+                            .executes(ctx -> reloadCommand(ctx.getSource().getSender())))
+                    .then(Commands.literal("inv")
+                            .executes(ctx -> inventoryCommand(ctx, false))
+                            .then(Commands.argument("target", ArgumentTypes.uuid())
+                                    .suggests((ctx, builder) -> {
+                                        if (ctx.getSource().getSender() instanceof Player player
+                                                && Bukkit.isOwnedByCurrentRegion(player)
+                                                && player.hasPermission(CommandFeedback.INVENTORY)
+                                                && Bukkit.isOwnedByCurrentRegion(player.getLocation(), 3)) {
+                                            player.getNearbyEntities(32, 32, 32).stream()
+                                                    .filter(entity -> entity instanceof Villager)
+                                                    .filter(Bukkit::isOwnedByCurrentRegion)
+                                                    .map(Entity::getUniqueId)
+                                                    .map(UUID::toString)
+                                                    .forEach(builder::suggest);
+                                        }
+                                        return builder.buildFuture();
                                     })
-                                    .then(Commands.literal("reload")
-                                            .requires(source -> source.getSender().hasPermission(PERM_RELOAD))
-                                            .executes(ctx -> {
-                                                if (reloadFromConfig()) {
-                                                    ctx.getSource().getSender().sendMessage(language.component("messages.config_reloaded"));
-                                                }
-                                                return Command.SINGLE_SUCCESS;
-                                            }))
-                                    .then(Commands.literal("inv")
-                                            // Without a uuid, take the villager the player is looking at.
-                                            // Brigadier treats a literal with no executes as an incomplete
-                                            // command, so omitting this makes bare "/vd inv" an error
-                                            // rather than the convenient form it reads as.
-                                            .executes(ctx -> {
-                                                openLookedAtVillager(ctx.getSource().getSender());
-                                                return Command.SINGLE_SUCCESS;
-                                            })
-                                            .then(Commands
-                                                    .argument("target", ArgumentTypes.uuid())
-                                                    .suggests((ctx, builder) -> {
-                                                        if (ctx.getSource().getSender() instanceof Player player) {
-                                                            player.getNearbyEntities(32, 32, 32).stream()
-                                                                    .filter(entity -> entity instanceof Villager)
-                                                                    .map(Entity::getUniqueId)
-                                                                    .map(UUID::toString)
-                                                                    .forEach(builder::suggest);
-                                                        }
-                                                        return builder.buildFuture();
-                                                    })
-                                                    .executes(ctx -> {
-                                                        openResolvedVillager(ctx);
-                                                        return Command.SINGLE_SUCCESS;
-                                                    })))
-                                    .build();
-                    event.registrar().register(root, "VillagersDelight management command",
-                            List.of("vd"));
-                });
+                                    .executes(ctx -> inventoryCommand(ctx, true))))
+                    .build();
+            event.registrar().register(root, language.get("messages.description"), List.of("vd"));
+        });
+    }
+
+    private int showHelp(CommandSender sender) {
+        for (var line : CommandFeedback.help(sender instanceof Player, sender::hasPermission, language::component)) {
+            VillagersDelightLanguage.send(sender, line);
+        }
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private synchronized int reloadCommand(CommandSender sender) {
+        if (!sender.hasPermission(CommandFeedback.RELOAD)) {
+            language.send(sender, "messages.no_permission");
+            return 0;
+        }
+        long started = System.nanoTime();
+        try {
+            if (!reloadFromConfig(false)) {
+                language.send(sender, configNotReady ? "messages.reload_pending" : "messages.reload_failed");
+                return 0;
+            }
+        } catch (RuntimeException e) {
+            getLogger().log(Level.WARNING, language.get("messages.reload_error"), e);
+            language.send(sender, "messages.reload_failed");
+            return 0;
+        }
+        long millis = (System.nanoTime() - started) / 1_000_000L;
+        var output = language.component("messages.config_reloaded")
+                .append(language.component("messages.elapsed", "ms", millis));
+        var summary = Component.text(configSummary(CropRegistry.instance()));
+        VillagersDelightLanguage.send(sender, sender instanceof Player
+                ? output.hoverEvent(summary) : output.appendNewline().append(summary));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int inventoryCommand(CommandContext<CommandSourceStack> ctx, boolean explicit) {
+        CommandSender sender = ctx.getSource().getSender();
+        if (!sender.hasPermission(CommandFeedback.INVENTORY)) {
+            language.send(sender, "messages.no_permission");
+            return 0;
+        }
+        if (!(sender instanceof Player player)) {
+            language.send(sender, "messages.player_only");
+            return 0;
+        }
+        if (!Bukkit.isOwnedByCurrentRegion(player)) {
+            language.send(player, "messages.region_unavailable");
+            return 0;
+        }
+        if (!explicit) {
+            openLookedAtVillager(player);
+            return Command.SINGLE_SUCCESS;
+        }
+        UUID id = ctx.getArgument("target", UUID.class);
+        if (!(Bukkit.getEntity(id) instanceof Villager villager)) {
+            language.send(player, "messages.target_not_villager");
+            return 0;
+        }
+        // Recheck both entities on the player's region before accessing either inventory.
+        if (player.getScheduler().run(this, task -> openVillagerInventory(player, villager), null) == null) {
+            language.send(player, "messages.region_unavailable");
+            return 0;
+        }
+        return Command.SINGLE_SUCCESS;
     }
 
     // Picks the villager the player is aiming at: ray-traces the look direction and falls back to the
     // nearest villager inside a small cone, so a slightly-off crosshair still works. Runs on the sender's
     // own region, which is the only one allowed to read their location and the entities around them.
-    private void openLookedAtVillager(CommandSender sender) {
-        if (!(sender instanceof Player player)) {
-            sender.sendMessage(language.component("messages.player_only"));
+    private void openLookedAtVillager(Player player) {
+        if (!Bukkit.isOwnedByCurrentRegion(player.getLocation(), 1)) {
+            language.send(player, "messages.region_unavailable");
             return;
         }
         RayTraceResult hit = player.getWorld().rayTraceEntities(
@@ -344,10 +402,10 @@ public final class VillagersDelightPlugin extends JavaPlugin {
             villager = nearestVillagerInView(player);
         }
         if (villager == null) {
-            sender.sendMessage(language.component("messages.villager_not_found"));
+            language.send(player, "messages.villager_not_found");
             return;
         }
-        openVillagerInventory(sender, villager);
+        openVillagerInventory(player, villager);
     }
 
     // Nearest villager within LOOK_RANGE whose direction is within LOOK_DOT of where the player faces.
@@ -357,7 +415,7 @@ public final class VillagersDelightPlugin extends JavaPlugin {
         double bestDistanceSquared = Double.MAX_VALUE;
         for (Entity entity
                 : player.getNearbyEntities(LOOK_RANGE, LOOK_RANGE, LOOK_RANGE)) {
-            if (!(entity instanceof Villager villager)) {
+            if (!(entity instanceof Villager villager) || !Bukkit.isOwnedByCurrentRegion(villager)) {
                 continue;
             }
             Vector toEntity = villager.getEyeLocation().toVector()
@@ -375,48 +433,21 @@ public final class VillagersDelightPlugin extends JavaPlugin {
         return best;
     }
 
-    // The entity argument resolves to whatever the selector matched, which is not necessarily a
-    // villager and may be empty when a uuid names an entity that is no longer loaded.
-    private void openResolvedVillager(
-            CommandContext<CommandSourceStack> ctx)
-            throws CommandSyntaxException {
-        CommandSender sender = ctx.getSource().getSender();
-        UUID targetId = ctx.getArgument("target", UUID.class);
-        Entity entity = Bukkit.getEntity(targetId);
-        Villager villager = entity instanceof Villager v ? v : null;
-        if (villager == null) {
-            sender.sendMessage(language.component("messages.target_not_villager"));
+    private void openVillagerInventory(Player player, Villager villager) {
+        if (!player.hasPermission(CommandFeedback.INVENTORY)) {
+            language.send(player, "messages.no_permission");
             return;
         }
-        // The command callback may run on the player's region, not the target villager's region. The final
-        // access check remains in openVillagerInventory; this hop ensures even Bukkit entity validity/GUI setup
-        // happens on the target's entity scheduler before the NMS inventory is touched.
-        villager.getScheduler().run(this, task -> openVillagerInventory(sender, villager), null);
-    }
-
-    // Opens a villager's inventory in a standard container GUI so its contents can be inspected and edited.
-    private boolean openVillagerInventory(CommandSender sender, Villager explicitTarget) {
-        if (!sender.hasPermission(PERM_INVENTORY)) {
-            sender.sendMessage(language.component("messages.no_permission"));
-            return true;
+        if (!canAccessBackpack(player, villager)) {
+            language.send(player, "messages.region_unavailable");
+            return;
         }
-        if (!(sender instanceof Player player)) {
-            sender.sendMessage(language.component("messages.player_only"));
-            return true;
-        }
-        Villager villager = explicitTarget;
-        if (villager == null) {
-            sender.sendMessage(language.component("messages.villager_not_found"));
-            return true;
-        }
-        final Villager targetVillager = villager;
-        UUID villagerId = targetVillager.getUniqueId();
+        UUID villagerId = villager.getUniqueId();
         if (!this.openBackpackVillagers.add(villagerId)) {
-            sender.sendMessage(language.component("messages.inventory_open"));
-            return true;
+            language.send(player, "messages.inventory_open");
+            return;
         }
-        openBackpackView(player, targetVillager, villagerId);
-        return true;
+        openBackpackView(player, villager, villagerId);
     }
 
     private boolean canAccessBackpack(Player player, Villager villager) {
@@ -427,7 +458,7 @@ public final class VillagersDelightPlugin extends JavaPlugin {
     private void openBackpackView(Player player, Villager villager, UUID villagerId) {
         if (!canAccessBackpack(player, villager)) {
             this.openBackpackVillagers.remove(villagerId);
-            player.sendMessage(language.component("messages.region_unavailable"));
+            language.send(player, "messages.region_unavailable");
             return;
         }
         try {
@@ -440,25 +471,29 @@ public final class VillagersDelightPlugin extends JavaPlugin {
                     () -> canAccessBackpack(player, villager));
             if (view == null) {
                 this.openBackpackVillagers.remove(villagerId);
-                player.sendMessage(language.component("messages.inventory_failed"));
+                language.send(player, "messages.inventory_failed");
                 return;
             }
             this.openBackpackViews.put(view, new BackpackSession(player, villager, villagerId));
-            player.sendMessage(language.component("messages.inventory_opened"));
+            language.send(player, "messages.inventory_opened");
         } catch (RuntimeException e) {
             this.openBackpackVillagers.remove(villagerId);
-            player.sendMessage(language.component("messages.inventory_failed"));
+            language.send(player, "messages.inventory_failed");
             getLogger().warning("Failed to open villager backpack for " + villagerId + ": " + e.getMessage());
         }
     }
 
-    synchronized boolean reloadFromConfig() {
-        if (!isEnabled()) return false;
-        cancelConfigRetry();
-        return tryReloadConfig();
+    boolean reloadFromConfig() {
+        return reloadFromConfig(true);
     }
 
-    private boolean tryReloadConfig() {
+    private synchronized boolean reloadFromConfig(boolean logSummary) {
+        if (!isEnabled()) return false;
+        cancelConfigRetry();
+        return tryReloadConfig(logSummary);
+    }
+
+    private boolean tryReloadConfig(boolean logSummary) {
         this.configNotReady = false;
         VillagersDelightConfig cfg;
         CropRegistry registry;
@@ -505,12 +540,17 @@ public final class VillagersDelightPlugin extends JavaPlugin {
         if (this.aiInjector != null) {
             this.aiInjector.configureBehavior(cfg.behaviorSettings());
         }
-        getLogger().info(language.get("messages.config_loaded",
+        if (logSummary) getLogger().info(configSummary(registry));
+        return true;
+    }
+
+    private String configSummary(CropRegistry registry) {
+        VillagersDelightConfig cfg = registry.config();
+        return language.get("messages.config_loaded",
                 "crops", registry.cropCount(),
                 "harvest_drops", cfg.harvestDrops().size(),
                 "pickup_foods", cfg.pickupFoods().size(),
-                "compost_items", cfg.compostItems().size()));
-        return true;
+                "compost_items", cfg.compostItems().size());
     }
 
     private void scheduleConfigRetryIfNeeded() {
@@ -527,7 +567,7 @@ public final class VillagersDelightPlugin extends JavaPlugin {
             synchronized (VillagersDelightPlugin.this) {
                 if (task != this.configRetryTask || !isEnabled() || task.isCancelled()) return;
                 this.configRetryTask = null;
-                if (tryReloadConfig()) {
+                if (tryReloadConfig(true)) {
                     this.configRetryAttempts = 0;
                     getLogger().info("VillagersDelight configuration loaded after CraftEngine became ready.");
                 }
@@ -682,6 +722,11 @@ public final class VillagersDelightPlugin extends JavaPlugin {
     }
 
     private final class ReloadListener implements Listener {
+
+        @EventHandler
+        public void onPluginDisable(PluginDisableEvent event) {
+            if ("FarmersDelight".equals(event.getPlugin().getName())) HarvestStatistics.unbind();
+        }
 
         @EventHandler
         public void onCraftEngineReload(CraftEngineReloadEvent event) {

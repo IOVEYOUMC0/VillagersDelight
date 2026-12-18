@@ -58,6 +58,7 @@ public final class PickupEnabler {
         // complete set every time keeps the data pack idempotent: {"replace":false} unions with vanilla,
         // and re-listing a vanilla material is harmless.
         Set<Material> desired = new LinkedHashSet<>();
+        Set<String> unavailable = new LinkedHashSet<>();
         for (FDCrop crop : registry.allCrops()) {
             if (!enabledCrops.isEmpty() && !enabledCrops.contains(crop.seedItem())
                     && !enabledCrops.contains(crop.blockId())) {
@@ -65,12 +66,12 @@ public final class PickupEnabler {
             }
             Key seed = crop.seedItem();
             if (seed == null) {
-                plugin.getLogger().warning("Pickup: crop " + crop.blockId() + " has no seed configured; villagers will not pick its seeds up");
+                plugin.getLogger().warning(plugin.pickupMessage("messages.pickup_seed_missing", "crop", crop.blockId()));
                 continue;
             }
             Material material = seedMaterial(seed);
             if (material == null) {
-                plugin.getLogger().warning("Pickup: seed " + seed + " has no vanilla material; villagers may not pick it up");
+                unavailable.add(seed.toString());
                 continue;
             }
             desired.add(material);
@@ -80,10 +81,15 @@ public final class PickupEnabler {
         for (Key food : config.pickupFoods()) {
             Material material = seedMaterial(food);
             if (material == null) {
-                plugin.getLogger().warning("Pickup: food " + food + " has no vanilla material; villagers may not pick it up");
+                unavailable.add(food.toString());
                 continue;
             }
             desired.add(material);
+        }
+        if (!unavailable.isEmpty()) {
+            plugin.getLogger().warning(plugin.pickupMessage("messages.pickup_missing",
+                    "count", unavailable.size(), "items", String.join(", ", unavailable.stream().limit(3).toList())));
+            plugin.getLogger().fine(unavailable::toString);
         }
         // Harvest-only items still need the pickup tag even when their food value is zero.
         for (var drops : config.harvestDrops().values()) {
@@ -96,7 +102,7 @@ public final class PickupEnabler {
         }
         World world = Bukkit.getWorlds().isEmpty() ? null : Bukkit.getWorlds().get(0);
         if (world == null) {
-            plugin.getLogger().warning("Pickup: no world loaded, cannot write villager_picks_up tag data pack");
+            plugin.getLogger().warning(plugin.pickupMessage("messages.pickup_no_world"));
             return;
         }
         File root = new File(worldRoot(world), "datapacks/villagersdelight");
@@ -107,12 +113,12 @@ public final class PickupEnabler {
             return;
         }
         if (!writeDataPack(root, desired)) {
-            plugin.getLogger().warning("Pickup: failed to write " + root + "; villagers may not pick up CE seeds");
+            plugin.getLogger().warning(plugin.pickupMessage("messages.pickup_write_failed"));
             return;
         }
-        plugin.getLogger().info("Pickup: wrote villager_picks_up tag " + desired + " (data pack)");
+        plugin.getLogger().fine(desired::toString);
         dataPackWritten = true;
-        plugin.getLogger().warning("Pickup: data pack written; restart the server to apply the pickup tag");
+        plugin.getLogger().warning(plugin.pickupMessage("messages.pickup_written"));
     }
 
     private static boolean dataPackMatches(File root, Set<Material> materials) {
